@@ -96,6 +96,7 @@ class LocalSession:
     adapter: lp.OpenAICompatibleLocalAdapter
     transport: lt.LoopbackLocalTransport
     ledger: spend_ledger.SpendLedger
+    _opened_via_gate: bool = False
 
 
 def _git_state() -> dict[str, Any]:
@@ -221,11 +222,16 @@ def open_local_gate(
         adapter=lp.OpenAICompatibleLocalAdapter(prov),
         transport=transport,
         ledger=ledger,
+        _opened_via_gate=True,
     )
 
 
 def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, player_label: str) -> dict[str, Any]:
     """Run one Track B local VLM session through the isolated host (`$0`)."""
+    if lt.LOCAL_VLM_PERMITTED is not True:
+        raise lt.LocalGateRefused(lt.DISABLED_MESSAGE)
+    if not getattr(session, "_opened_via_gate", False):
+        raise lt.LocalGateRefused("LocalSession must be created via open_local_gate()")
     config = session.config
     gateway = model_gateway.VisionGateway(
         config,
@@ -283,9 +289,12 @@ def main(argv: list[str] | None = None) -> int:
     except (
         lt.LocalGateRefused,
         model_gateway.LiveCallsDisabled,
+        providers.ProviderProtocolError,
         providers.TransportTimeout,
         spend_ledger.LedgerCorrupt,
         ValueError,
+        KeyError,
+        TypeError,
         OSError,
         subprocess.SubprocessError,
     ) as exc:

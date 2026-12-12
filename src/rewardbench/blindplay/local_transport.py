@@ -75,7 +75,17 @@ class LocalAuthorization:
 
 
 def has_non_loopback_peer(resolved: list[Any]) -> bool:
-    return not all(ipaddress.ip_address(item[4][0]).is_loopback for item in resolved)
+    """Return True if resolved peer list is empty, malformed, or contains any non-loopback IP."""
+    if not resolved:
+        return True
+    for item in resolved:
+        try:
+            addr = item[4][0]
+            if not ipaddress.ip_address(addr).is_loopback:
+                return True
+        except (IndexError, TypeError, ValueError):
+            return True
+    return False
 
 
 def _http_connection(host: str, port: int, timeout: float) -> http.client.HTTPConnection:

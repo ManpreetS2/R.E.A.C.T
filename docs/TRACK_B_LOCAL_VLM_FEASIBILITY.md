@@ -61,3 +61,10 @@ To close implementation gaps without disturbing P1 v1, the `omega/track-b-local-
 1. Approve standalone Track B addendum (pinning engine e.g. `llama.cpp`, `Qwen3-VL-8B-Instruct` `Q4_K_M` + `mmproj` SHA-256 digests, macOS platform, explicit sampling, and `local_session.py` CLI).
 2. Re-record macOS scripted baselines (`keyset.v2`, Apple M4) as the platform-matched comparator (`P1 v1` Windows baselines are not byte-identical).
 3. Run 1-episode local smoke test to measure real `Qwen3-VL-8B` OpenAI tool-call compliance, unified memory headroom, and p95 screenshot prefill latency before any multi-episode run.
+
+---
+
+## 5. Authorization Lineage (`ff51bd3` vs PR #32 `ba902d9`) & M4 Install Guardrail
+
+- **PR #32 (`origin/owner-p1-baselines-authorization-2026-11-05` @ `ba902d95041d4b6fc0021fda12da030b14977e80`) vs `ff51bd3` (`origin/owner-p1-baselines-authorized-2026-11-05`):** Both are siblings directly on `c650640` modifying **only `PROJECT.md`** with identical scope (P1 v1 acceptance + one Windows 14-run `$0` baseline, `plan_sha256 bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`). Pin one canonical Windows run SHA before execution (`ff51bd3` carries verbatim Sentence A/B wording and is the base of PR #33). Neither commit was modified.
+- **M4 Install Architecture Pitfall:** Existing `/usr/local/bin/brew` runs under Rosetta (`CPU: westmere`), whereas host Python is native `arm64`. Before any authorized local inference, install `llama.cpp` via native `/opt/homebrew` or native `arm64` `-DGGML_METAL=ON` build (~6.19 GB for `Qwen3-VL-8B-Instruct-Q4_K_M.gguf` + `mmproj-BF16.gguf` vs `405 GiB` free disk), and confirm `file $(which llama-server)` reports `arm64` + Metal `Apple M4`.

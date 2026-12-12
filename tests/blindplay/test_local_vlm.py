@@ -189,6 +189,10 @@ def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch)
         mp_ctx.setattr(socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 8080))])
         with pytest.raises(loc_t.LocalGateRefused, match="loopback"):
             loc_t.LocalAuthorization(config_sha256="0" * 64, model_id="qwen3-vl", host="localhost", port=8080, max_model_calls=10)
+    assert loc_t.has_non_loopback_peer([]) is True
+    assert loc_t.has_non_loopback_peer([("bad",)]) is True
+    assert loc_t.has_non_loopback_peer([(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("not-an-ip", 8080))]) is True
+    assert loc_t.has_non_loopback_peer([(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 8080))]) is False
 
     prov = _prov()
     adapter = lp.OpenAICompatibleLocalAdapter(prov)
@@ -442,6 +446,67 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
         str(tmp_path / "out"),
     ]) == 2
     assert "REFUSED:" in capsys.readouterr().err
+
+    # Unforged gate token required even in direct Python calls when flag is toggled.
+    monkeypatch_session = ls.LocalSession(
+        authorization=ls.LocalTrackBAuthorization(**{
+            **tpl,
+            "approved_by": "test",
+            "git_commit": "e" * 40,
+            "config_sha256": "0" * 64,
+            "engine_version": "b4500",
+            "hf_revision": "r1",
+            "weights_sha256": FAKE_WEIGHTS_SHA,
+            "mmproj_sha256": FAKE_MMPROJ_SHA,
+        }),
+        config=mg.GatewayConfig(
+            provider_id="local-openai",
+            model_id="Qwen3-VL-8B-Instruct-Q4_K_M",
+            pricing=ZERO_PRICING,
+            session_cap_usd="0",
+            cumulative_cap_usd="0",
+            adapter_settings=lp.OpenAICompatibleLocalAdapter(_prov()).settings(),
+        ),
+        adapter=lp.OpenAICompatibleLocalAdapter(_prov()),
+        transport=loc_t.LoopbackLocalTransport(
+            loc_t.LocalAuthorization(
+                config_sha256=mg.GatewayConfig(
+                    provider_id="local-openai",
+                    model_id="Qwen3-VL-8B-Instruct-Q4_K_M",
+                    pricing=ZERO_PRICING,
+                    session_cap_usd="0",
+                    cumulative_cap_usd="0",
+                    adapter_settings=lp.OpenAICompatibleLocalAdapter(_prov()).settings(),
+                ).sha256(),
+                model_id="Qwen3-VL-8B-Instruct-Q4_K_M",
+                host="127.0.0.1",
+                port=8080,
+                max_model_calls=1,
+            )
+        ),
+        ledger=sl.SpendLedger(tmp_path / "bypass.jsonl", mode=sl.MODE_LOCAL_ZERO),
+    )
+    with pytest.raises(loc_t.LocalGateRefused, match="disabled"):
+        ls.run_local_session(monkeypatch_session, out=tmp_path / "bypass-out", ledger_path=tmp_path / "bypass.jsonl", player_label="x")
+    with pytest.MonkeyPatch.context() as mp_ctx:
+        mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+        with pytest.raises(loc_t.LocalGateRefused, match="open_local_gate"):
+            ls.run_local_session(monkeypatch_session, out=tmp_path / "bypass-out2", ledger_path=tmp_path / "bypass.jsonl", player_label="x")
+
+    # Malformed runtime config keys when running CLI produce clean REFUSED exit 2 rather than traceback.
+    with pytest.MonkeyPatch.context() as mp_ctx:
+        mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+        mp_ctx.setattr(ls, "open_local_gate", lambda **kw: (_ for _ in ()).throw(mp.ProviderProtocolError("bad body")))
+        assert ls.main([
+            "run",
+            "--authorization",
+            str(auth_file),
+            "--ledger",
+            str(tmp_path / "ledger.jsonl"),
+            "--out",
+            str(tmp_path / "out2"),
+        ]) == 2
+        assert "REFUSED: bad body" in capsys.readouterr().err
 
 
 @pytest.mark.skipif(_ISO_REASON is not None, reason=_ISO_REASON or "")
