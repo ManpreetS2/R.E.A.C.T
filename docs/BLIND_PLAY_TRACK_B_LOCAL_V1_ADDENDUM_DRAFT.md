@@ -31,3 +31,18 @@
 4. **Zero-Cost Hash-Chained Ledger:** Uses `SpendLedger(..., mode=MODE_LOCAL_ZERO)` at `$0.00` while retaining reservation/settlement integrity and token/latency logging.
 5. **macOS Memory Preflight & Smoke Gate:** Requires `check_local_memory_budget()` (default ≥10 GiB free/inactive before spawning headless Chromium + VLM server) plus a 1-episode smoke test confirming valid JSON `tool_calls` IDs and p95 latency safely below `120 s` before any 150-call study.
 6. **macOS Scripted Baselines:** Before running a formal Track B study on macOS, the 14 `baselines` configurations (`keyset.v2`, `matched-1000`, `diagnostic-20000`) must be recorded on macOS as the platform-matched comparator.
+
+---
+
+## 4. Security Hardening & Execution Package Checklists (No Execution Performed)
+
+1. **Authorization & Isolation Enforcement (`local_session.py`, `local_transport.py`, `local_providers.py`):**
+   - `LocalSession` requires an unforgeable module-private `_GATE_TOKEN` issued exclusively by `open_local_gate()`.
+   - `load_local_authorization()` requires `provider_id == "local-openai"`, `keyset == "keyset.v2"`, 40-hex lowercase `git_commit`, non-placeholder 64-hex `weights_sha256` (and `mmproj_sha256` for `llama.cpp`), and matching `GatewayConfig.sha256()`.
+   - `open_local_gate()` refuses if ambient proxy variables (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`) or cloud API credential variables (`ANTHROPIC_*`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`) are present.
+   - `LoopbackLocalTransport` rejects non-loopback hosts, empty/malformed `getaddrinfo` results, HTTP `3xx` redirects, unexpected wire keys, and model count exhaustion; `OpenAICompatibleLocalAdapter(..., expected_model_id=...)` enforces response `model` identity match.
+   - `run_local_session()` logs both `authorization_sha256` and `provenance_sha256`.
+2. **Windows P1 v1 Non-AI Baseline Package (`docs/BASELINE_EXECUTION_CARD.md`):**
+   - Run purely on Windows against clean owner checkout (`ff51bd3` / PR #32 choice) with `REACT_REQUIRE_ISOLATION=1` and `ANTHROPIC_*` cleared; verify `plan_sha256 bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd` before executing.
+3. **macOS M4 Local VLM Package (`docs/TRACK_B_LOCAL_VLM_FEASIBILITY.md`):**
+   - Native ARM64 toolchain only (avoid `/usr/local/bin/brew` Rosetta `westmere`), verified local SHA-256 digests (`weights_sha256`, `mmproj_sha256`), separate `LOCAL_VLM_PERMITTED = True` owner-reviewed commit, and explicit `MODE_LOCAL_ZERO` ledger (`$0.00`).

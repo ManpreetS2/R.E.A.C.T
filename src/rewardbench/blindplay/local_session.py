@@ -9,9 +9,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Mapping, TextIO
 
@@ -29,6 +31,17 @@ from rewardbench.blindplay import (
 LOCAL_AUTHORIZATION_SCHEMA = "react.blindplay.track-b-local-authorization.v1"
 _PLACEHOLDER = "OWNER_"
 _REPOSITORY = Path(__file__).resolve().parents[3]
+_GATE_TOKEN = object()
+_COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_CLOUD_CREDENTIAL_VARS = frozenset({
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "OPENAI_ADMIN_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+})
 
 # PROVISIONAL Track B smoke-test template (NOT approved, NOT executed).
 LOCAL_SMOKE_CANDIDATE: dict[str, Any] = {
@@ -96,7 +109,7 @@ class LocalSession:
     adapter: lp.OpenAICompatibleLocalAdapter
     transport: lt.LoopbackLocalTransport
     ledger: spend_ledger.SpendLedger
-    _opened_via_gate: bool = False
+    _gate_token: object = field(default=None, repr=False, compare=False)
 
 
 def _git_state() -> dict[str, Any]:
@@ -122,7 +135,7 @@ def build_local_config(raw: Mapping[str, Any]) -> tuple[lp.LocalProvenance, mode
         host_os=raw["host_os"],
         host_ram_gb=int(raw["host_ram_gb"]),
     )
-    adapter = lp.OpenAICompatibleLocalAdapter(prov)
+    adapter = lp.OpenAICompatibleLocalAdapter(prov, expected_model_id=raw["model_id"])
     config = model_gateway.GatewayConfig(
         provider_id="local-openai",
         model_id=raw["model_id"],
@@ -157,7 +170,14 @@ def load_local_authorization(path: Path) -> LocalTrackBAuthorization:
             if f.name == "mmproj_sha256" and raw["engine"] != "llama.cpp":
                 continue
             raise lt.LocalGateRefused(f"local authorization field {f.name} has not been filled in")
-    return LocalTrackBAuthorization(**raw)
+    auth = LocalTrackBAuthorization(**raw)
+    if auth.provider_id != "local-openai":
+        raise lt.LocalGateRefused(f"local provider_id must be 'local-openai', got {auth.provider_id!r}")
+    if auth.keyset != contract.V2.keyset:
+        raise lt.LocalGateRefused(f"local authorization keyset must be {contract.V2.keyset!r}")
+    if not _COMMIT_SHA_RE.fullmatch(auth.git_commit):
+        raise lt.LocalGateRefused("local authorization git_commit must be a 40-hex lowercase SHA")
+    return auth
 
 
 def template() -> dict[str, Any]:
@@ -191,9 +211,19 @@ def open_local_gate(
     connection_factory: Any = None,
     state: Callable[[], Mapping[str, Any]] | None = None,
     free_gb_provider: Callable[[], float] | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> LocalSession:
     if lt.LOCAL_VLM_PERMITTED is not True:
         raise lt.LocalGateRefused(lt.DISABLED_MESSAGE)
+    env = os.environ if environ is None else environ
+    lt.reject_ambient_proxies(env)
+    cloud_vars = sorted(
+        k
+        for k in env
+        if (k.startswith("ANTHROPIC_") or k in _CLOUD_CREDENTIAL_VARS) and str(env.get(k, "")).strip()
+    )
+    if cloud_vars:
+        raise lt.LocalGateRefused(f"refusing Track B local session while cloud credential vars are set: {cloud_vars!r}")
     auth = load_local_authorization(authorization_path)
     prov, config = build_local_config({f.name: getattr(auth, f.name) for f in fields(LocalTrackBAuthorization)})
     if auth.config_sha256 != config.sha256():
@@ -219,10 +249,10 @@ def open_local_gate(
     return LocalSession(
         authorization=auth,
         config=config,
-        adapter=lp.OpenAICompatibleLocalAdapter(prov),
+        adapter=lp.OpenAICompatibleLocalAdapter(prov, expected_model_id=auth.model_id),
         transport=transport,
         ledger=ledger,
-        _opened_via_gate=True,
+        _gate_token=_GATE_TOKEN,
     )
 
 
@@ -230,7 +260,7 @@ def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, pl
     """Run one Track B local VLM session through the isolated host (`$0`)."""
     if lt.LOCAL_VLM_PERMITTED is not True:
         raise lt.LocalGateRefused(lt.DISABLED_MESSAGE)
-    if not getattr(session, "_opened_via_gate", False):
+    if getattr(session, "_gate_token", None) is not _GATE_TOKEN:
         raise lt.LocalGateRefused("LocalSession must be created via open_local_gate()")
     config = session.config
     gateway = model_gateway.VisionGateway(
@@ -256,10 +286,14 @@ def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, pl
     provenance_sha256 = hashlib.sha256(
         json.dumps(session.adapter.settings(), sort_keys=True).encode("utf-8")
     ).hexdigest()
+    authorization_sha256 = hashlib.sha256(
+        json.dumps(asdict(session.authorization), sort_keys=True).encode("utf-8")
+    ).hexdigest()
     return {
         "host_status": manifest["status"],
         "gateway": manifest["gateway_session"],
         "player_is_ai": manifest["player_is_ai"],
+        "authorization_sha256": authorization_sha256,
         "provenance_sha256": provenance_sha256,
         "audit": offline_demo.audit_session(Path(out), Path(ledger_path)),
     }

@@ -174,6 +174,18 @@ def test_local_adapter_parse_response_strict():
     with pytest.raises(mp.ProviderProtocolError, match="JSON object"):
         adapter.parse_response(bad_args)
 
+    pinned_adapter = lp.OpenAICompatibleLocalAdapter(_prov(), expected_model_id="Qwen3-VL-8B-Instruct-Q4_K_M")
+    swapped = mp.TransportResponse(
+        200,
+        {
+            "model": "some-other-model",
+            "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "hi"}}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+        },
+    )
+    with pytest.raises(mp.ProviderProtocolError, match="does not match authorized"):
+        pinned_adapter.parse_response(swapped)
+
 
 def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch):
     assert mg.LIVE_CALLS_PERMITTED is False
@@ -190,6 +202,7 @@ def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch)
         with pytest.raises(loc_t.LocalGateRefused, match="loopback"):
             loc_t.LocalAuthorization(config_sha256="0" * 64, model_id="qwen3-vl", host="localhost", port=8080, max_model_calls=10)
     assert loc_t.has_non_loopback_peer([]) is True
+    assert loc_t.has_non_loopback_peer([{}]) is True
     assert loc_t.has_non_loopback_peer([("bad",)]) is True
     assert loc_t.has_non_loopback_peer([(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("not-an-ip", 8080))]) is True
     assert loc_t.has_non_loopback_peer([(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 8080))]) is False
@@ -492,6 +505,60 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
         mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
         with pytest.raises(loc_t.LocalGateRefused, match="open_local_gate"):
             ls.run_local_session(monkeypatch_session, out=tmp_path / "bypass-out2", ledger_path=tmp_path / "bypass.jsonl", player_label="x")
+        forged_bool = ls.LocalSession(
+            authorization=monkeypatch_session.authorization,
+            config=monkeypatch_session.config,
+            adapter=monkeypatch_session.adapter,
+            transport=monkeypatch_session.transport,
+            ledger=monkeypatch_session.ledger,
+            _gate_token=True,
+        )
+        with pytest.raises(loc_t.LocalGateRefused, match="open_local_gate"):
+            ls.run_local_session(forged_bool, out=tmp_path / "bypass-out3", ledger_path=tmp_path / "bypass.jsonl", player_label="x")
+
+    # Tampered provider_id, keyset, git_commit, ambient cloud credentials, and ambient proxies fail closed.
+    bad_prov_file = tmp_path / "bad_prov.json"
+    bad_prov_file.write_text(json.dumps({
+        **tpl,
+        "approved_by": "test",
+        "git_commit": "e" * 40,
+        "config_sha256": "0" * 64,
+        "engine_version": "b4500",
+        "hf_revision": "rev1",
+        "weights_sha256": FAKE_WEIGHTS_SHA,
+        "mmproj_sha256": FAKE_MMPROJ_SHA,
+        "provider_id": "anthropic",
+    }), encoding="utf-8")
+    with pytest.raises(loc_t.LocalGateRefused, match="provider_id"):
+        ls.load_local_authorization(bad_prov_file)
+
+    with pytest.MonkeyPatch.context() as mp_ctx:
+        mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+        with pytest.raises(loc_t.LocalGateRefused, match="proxy"):
+            ls.open_local_gate(authorization_path=auth_file, ledger_path=tmp_path / "l2.jsonl", environ={"HTTP_PROXY": "http://127.0.0.1:9999"})
+        with pytest.raises(loc_t.LocalGateRefused, match="cloud credential"):
+            ls.open_local_gate(authorization_path=auth_file, ledger_path=tmp_path / "l3.jsonl", environ={"ANTHROPIC_API_KEY": "sk-test"})
+
+    class _RedirectConn:
+        def request(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def getresponse(self) -> Any:
+            return type("_R", (), {"status": 302, "read": lambda s, n=-1: b"", "getheaders": lambda s: [("location", "https://evil.example")]})()
+
+        def close(self) -> None:
+            pass
+
+    redirect_transport = loc_t.LoopbackLocalTransport(
+        monkeypatch_session.transport.authorization,
+        connection_factory=lambda h, p, t: _RedirectConn(),  # type: ignore[return-value]
+    )
+    with pytest.MonkeyPatch.context() as mp_ctx:
+        mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+        with pytest.raises(loc_t.LocalGateRefused, match="HTTP redirect"):
+            redirect_transport.probe_model_id()
+        with pytest.raises(loc_t.LocalGateRefused, match="HTTP redirect"):
+            redirect_transport.send({"model": "Qwen3-VL-8B-Instruct-Q4_K_M", "messages": []}, 5.0)
 
     # Malformed runtime config keys when running CLI produce clean REFUSED exit 2 rather than traceback.
     with pytest.MonkeyPatch.context() as mp_ctx:
@@ -560,6 +627,7 @@ def test_local_session_open_gate_and_run_end_to_end(tmp_path, monkeypatch):
         assert report["host_status"] == "closed"
         assert report["player_is_ai"] is True
         assert report["gateway"]["stop_reason"] == "model_call_limit"
+        assert len(report["authorization_sha256"]) == 64 and len(report["provenance_sha256"]) == 64
         assert report["audit"]["transcript"]["valid"]
         assert session.ledger.state().spent == Decimal(0)
     finally:

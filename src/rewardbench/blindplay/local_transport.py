@@ -83,9 +83,27 @@ def has_non_loopback_peer(resolved: list[Any]) -> bool:
             addr = item[4][0]
             if not ipaddress.ip_address(addr).is_loopback:
                 return True
-        except (IndexError, TypeError, ValueError):
+        except (IndexError, KeyError, TypeError, ValueError):
             return True
     return False
+
+
+_PROXY_ENV_NAMES = frozenset({
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+})
+
+
+def reject_ambient_proxies(environ: Mapping[str, str] | None = None) -> None:
+    """Refuse local loopback transport when ambient HTTP(S)/ALL proxy variables are set."""
+    env = os.environ if environ is None else environ
+    found = sorted(name for name in _PROXY_ENV_NAMES if env.get(name, "").strip())
+    if found:
+        raise LocalGateRefused(f"refusing ambient proxy variables during local VLM transport: {found!r}")
 
 
 def _http_connection(host: str, port: int, timeout: float) -> http.client.HTTPConnection:
@@ -150,9 +168,14 @@ class LoopbackLocalTransport:
         """Query ``GET /v1/models`` on loopback and verify the authorized ``model_id`` is registered."""
         if LOCAL_VLM_PERMITTED is not True:
             raise model_gateway.LiveCallsDisabled(DISABLED_MESSAGE)
+        reject_ambient_proxies()
         conn = self._connect(self.authorization.host, self.authorization.port, timeout)
         try:
-            conn.request("GET", MODELS_PATH, headers={"accept": "application/json"})
+            conn.request(
+                "GET",
+                MODELS_PATH,
+                headers={"accept": "application/json", "host": f"{self.authorization.host}:{self.authorization.port}"},
+            )
             resp = conn.getresponse()
             raw = resp.read(MAX_RESPONSE_BYTES + 1)
             status = resp.status
@@ -160,6 +183,8 @@ class LoopbackLocalTransport:
             raise providers.TransportTimeout("local model probe timed out") from None
         finally:
             conn.close()
+        if 300 <= status < 400:
+            raise LocalGateRefused(f"refusing HTTP redirect ({status}) from local loopback endpoint")
         if status != 200 or len(raw) > MAX_RESPONSE_BYTES:
             raise LocalGateRefused(f"local model probe failed with status {status}")
         try:
@@ -177,6 +202,7 @@ class LoopbackLocalTransport:
     def send(self, wire_request: dict[str, Any], timeout: float) -> providers.TransportResponse:
         if LOCAL_VLM_PERMITTED is not True:
             raise model_gateway.LiveCallsDisabled(DISABLED_MESSAGE)
+        reject_ambient_proxies()
         extra = set(wire_request) - _ALLOWED_LOCAL_WIRE_FIELDS
         if extra:
             raise model_gateway.LiveCallsDisabled(f"refusing unexpected local wire fields: {sorted(extra)}")
@@ -187,7 +213,11 @@ class LoopbackLocalTransport:
         self.requests_sent += 1
 
         body = json.dumps(wire_request).encode("utf-8")
-        headers = {"content-type": "application/json", "accept": "application/json"}
+        headers = {
+            "content-type": "application/json",
+            "accept": "application/json",
+            "host": f"{self.authorization.host}:{self.authorization.port}",
+        }
         conn = self._connect(self.authorization.host, self.authorization.port, timeout)
         try:
             conn.request("POST", CHAT_COMPLETIONS_PATH, body=body, headers=headers)
@@ -199,6 +229,8 @@ class LoopbackLocalTransport:
             raise providers.TransportTimeout("local model server did not answer in time") from None
         finally:
             conn.close()
+        if 300 <= status < 400:
+            raise LocalGateRefused(f"refusing HTTP redirect ({status}) from local loopback endpoint")
         if len(raw) > MAX_RESPONSE_BYTES:
             return providers.TransportResponse(status, None, received)
         try:

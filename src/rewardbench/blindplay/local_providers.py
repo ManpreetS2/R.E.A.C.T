@@ -56,8 +56,10 @@ class LocalProvenance:
             raise ValueError(f"unsupported local engine {self.engine!r}; expected one of {_SUPPORTED_ENGINES}")
         for name in ("engine_version", "hf_repo", "hf_revision", "quantization", "host_chip", "host_os"):
             val = getattr(self, name)
-            if not isinstance(val, str) or not val.strip():
-                raise ValueError(f"{name} must be a non-empty string")
+            if not isinstance(val, str) or not val.strip() or any(ord(ch) < 32 for ch in val):
+                raise ValueError(f"{name} must be a non-empty printable string")
+        if type(self.fold_tool_images_to_user) is not bool:
+            raise ValueError("fold_tool_images_to_user must be a bool")
         _require_sha256(self.weights_sha256, field="weights_sha256")
         if self.engine == "llama.cpp":
             if self.mmproj_sha256 is None:
@@ -118,8 +120,11 @@ class OpenAICompatibleLocalAdapter:
     wire_format = "openai.chat.completions.local.v1"
     is_model = True
 
-    def __init__(self, provenance: LocalProvenance) -> None:
+    def __init__(self, provenance: LocalProvenance, *, expected_model_id: str | None = None) -> None:
         self.provenance = provenance
+        if expected_model_id is not None and (not isinstance(expected_model_id, str) or not expected_model_id.strip()):
+            raise ValueError("expected_model_id must be a non-empty string")
+        self.expected_model_id = expected_model_id
 
     def settings(self) -> tuple[tuple[str, str], ...]:
         return self.provenance.settings_tuple()
@@ -223,6 +228,12 @@ class OpenAICompatibleLocalAdapter:
         body = response.body
         if not isinstance(body, Mapping):
             raise providers.ProviderProtocolError("local response is not a JSON object")
+        returned_model = body.get("model")
+        if self.expected_model_id is not None:
+            if not isinstance(returned_model, str) or returned_model != self.expected_model_id:
+                raise providers.ProviderProtocolError(
+                    f"local response model {returned_model!r} does not match authorized {self.expected_model_id!r}"
+                )
         choices = body.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], Mapping):
             raise providers.ProviderProtocolError("local response has no choices[0]")
