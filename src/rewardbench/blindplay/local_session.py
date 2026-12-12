@@ -109,6 +109,7 @@ class LocalSession:
     adapter: lp.OpenAICompatibleLocalAdapter
     transport: lt.LoopbackLocalTransport
     ledger: spend_ledger.SpendLedger
+    probed_model: Mapping[str, Any] = field(default_factory=dict)
     _gate_token: object = field(default=None, repr=False, compare=False)
 
 
@@ -212,6 +213,7 @@ def open_local_gate(
     state: Callable[[], Mapping[str, Any]] | None = None,
     free_gb_provider: Callable[[], float] | None = None,
     environ: Mapping[str, str] | None = None,
+    confirm: Callable[[LocalTrackBAuthorization], None] | None = None,
 ) -> LocalSession:
     if lt.LOCAL_VLM_PERMITTED is not True:
         raise lt.LocalGateRefused(lt.DISABLED_MESSAGE)
@@ -232,6 +234,9 @@ def open_local_gate(
     if repo_state["dirty"] is not False or repo_state["commit"] != auth.git_commit:
         raise lt.LocalGateRefused("repository must be clean and at the exact authorized git_commit")
     lt.check_local_memory_budget(required_free_gb=float(auth.required_free_gb), free_gb_provider=free_gb_provider)
+    if confirm is not None:
+        # Human terminal confirmation runs BEFORE any loopback socket/HTTP probe executes.
+        confirm(auth)
 
     transport = lt.LoopbackLocalTransport(
         lt.LocalAuthorization(
@@ -252,6 +257,7 @@ def open_local_gate(
         adapter=lp.OpenAICompatibleLocalAdapter(prov, expected_model_id=auth.model_id),
         transport=transport,
         ledger=ledger,
+        probed_model=dict(transport.last_probed_model or {}),
         _gate_token=_GATE_TOKEN,
     )
 
@@ -295,6 +301,21 @@ def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, pl
         "player_is_ai": manifest["player_is_ai"],
         "authorization_sha256": authorization_sha256,
         "provenance_sha256": provenance_sha256,
+        "declared_artifact_identity": {
+            "engine": session.authorization.engine,
+            "engine_version": session.authorization.engine_version,
+            "hf_repo": session.authorization.hf_repo,
+            "hf_revision": session.authorization.hf_revision,
+            "quantization": session.authorization.quantization,
+            "declared_weights_sha256": session.authorization.weights_sha256,
+            "declared_mmproj_sha256": session.authorization.mmproj_sha256,
+        },
+        "verified_loaded_identity": {
+            "probe_endpoint": lt.MODELS_PATH,
+            "probed_model_entry": dict(session.probed_model),
+            "model_id_matched": session.authorization.model_id,
+            "sha256_verification_scope": "declared_in_authorization_only",
+        },
         "audit": offline_demo.audit_session(Path(out), Path(ledger_path)),
     }
 
@@ -312,8 +333,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(template(), indent=2))
         return 0
     try:
-        session = open_local_gate(authorization_path=args.authorization, ledger_path=args.ledger)
-        require_human(session.authorization)
+        session = open_local_gate(
+            authorization_path=args.authorization,
+            ledger_path=args.ledger,
+            confirm=require_human,
+        )
         report = run_local_session(
             session,
             out=args.out,

@@ -187,6 +187,23 @@ def test_local_adapter_parse_response_strict():
         pinned_adapter.parse_response(swapped)
 
 
+def test_verify_declared_artifact_hashes_distinguishes_files(tmp_path):
+    w = tmp_path / "model.gguf"
+    m = tmp_path / "mmproj.gguf"
+    w.write_bytes(b"weights-bytes")
+    m.write_bytes(b"mmproj-bytes")
+    w_sha = hashlib.sha256(b"weights-bytes").hexdigest()
+    m_sha = hashlib.sha256(b"mmproj-bytes").hexdigest()
+    prov = _prov(weights_sha256=w_sha, mmproj_sha256=m_sha)
+    verified = lp.verify_declared_artifact_hashes(prov, weights_path=w, mmproj_path=m)
+    assert verified["sha256_verification_scope"] == "verified_local_files"
+    assert verified["verified_weights_sha256"] == w_sha
+    assert verified["verified_mmproj_sha256"] == m_sha
+    w.write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="!= declared"):
+        lp.verify_declared_artifact_hashes(prov, weights_path=w, mmproj_path=m)
+
+
 def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch):
     assert mg.LIVE_CALLS_PERMITTED is False
     assert loc_t.LOCAL_VLM_PERMITTED is False
@@ -560,6 +577,43 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
         with pytest.raises(loc_t.LocalGateRefused, match="HTTP redirect"):
             redirect_transport.send({"model": "Qwen3-VL-8B-Instruct-Q4_K_M", "messages": []}, 5.0)
 
+        # CLI must confirm human interaction BEFORE opening any loopback connection / probing /v1/models.
+        probed_calls: list[str] = []
+
+        def _fail_if_probed(self: Any, timeout: float = 5.0) -> str:
+            probed_calls.append("probed")
+            return self.authorization.model_id
+
+        valid_auth = dict(
+            tpl,
+            approved_by="test",
+            git_commit="e" * 40,
+            engine_version="b4500",
+            hf_revision="rev1",
+            weights_sha256=FAKE_WEIGHTS_SHA,
+            mmproj_sha256=FAKE_MMPROJ_SHA,
+        )
+        _, cfg_ok = ls.build_local_config(valid_auth)
+        valid_auth["config_sha256"] = cfg_ok.sha256()
+        valid_auth_file = tmp_path / "valid_auth.json"
+        valid_auth_file.write_text(json.dumps(valid_auth), encoding="utf-8")
+
+        mp_ctx.setattr(loc_t.LoopbackLocalTransport, "probe_model_id", _fail_if_probed)
+        mp_ctx.setattr(ls, "_git_state", lambda: {"commit": "e" * 40, "dirty": False})
+        mp_ctx.setattr(loc_t, "_macos_free_memory_gb", lambda: 16.0)
+        mp_ctx.setattr(ls.sys, "stdin", type("_NonTTY", (), {"isatty": lambda s: False})())
+        assert ls.main([
+            "run",
+            "--authorization",
+            str(valid_auth_file),
+            "--ledger",
+            str(tmp_path / "l4.jsonl"),
+            "--out",
+            str(tmp_path / "out4"),
+        ]) == 2
+        assert probed_calls == []
+        assert "real terminal" in capsys.readouterr().err
+
     # Malformed runtime config keys when running CLI produce clean REFUSED exit 2 rather than traceback.
     with pytest.MonkeyPatch.context() as mp_ctx:
         mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
@@ -628,6 +682,9 @@ def test_local_session_open_gate_and_run_end_to_end(tmp_path, monkeypatch):
         assert report["player_is_ai"] is True
         assert report["gateway"]["stop_reason"] == "model_call_limit"
         assert len(report["authorization_sha256"]) == 64 and len(report["provenance_sha256"]) == 64
+        assert report["declared_artifact_identity"]["declared_weights_sha256"] == FAKE_WEIGHTS_SHA
+        assert report["verified_loaded_identity"]["sha256_verification_scope"] == "declared_in_authorization_only"
+        assert report["verified_loaded_identity"]["probed_model_entry"]["id"] == model_id
         assert report["audit"]["transcript"]["valid"]
         assert session.ledger.state().spent == Decimal(0)
     finally:

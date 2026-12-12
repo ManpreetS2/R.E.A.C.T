@@ -163,6 +163,7 @@ class LoopbackLocalTransport:
         self.authorized_config_sha256 = authorization.config_sha256
         self._connect = connection_factory or _http_connection
         self.requests_sent = 0
+        self.last_probed_model: dict[str, Any] | None = None
 
     def probe_model_id(self, timeout: float = 5.0) -> str:
         """Query ``GET /v1/models`` on loopback and verify the authorized ``model_id`` is registered."""
@@ -194,9 +195,14 @@ class LoopbackLocalTransport:
         entries = data.get("data") if isinstance(data, Mapping) else None
         if not isinstance(entries, list):
             raise LocalGateRefused("local /v1/models response missing data list")
-        ids = [item.get("id") for item in entries if isinstance(item, Mapping)]
-        if self.authorization.model_id not in ids:
+        matched = next(
+            (dict(item) for item in entries if isinstance(item, Mapping) and item.get("id") == self.authorization.model_id),
+            None,
+        )
+        if matched is None:
+            ids = [item.get("id") for item in entries if isinstance(item, Mapping)]
             raise LocalGateRefused(f"authorized model {self.authorization.model_id!r} not listed by local server ({ids!r})")
+        self.last_probed_model = matched
         return self.authorization.model_id
 
     def send(self, wire_request: dict[str, Any], timeout: float) -> providers.TransportResponse:

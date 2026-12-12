@@ -7,10 +7,12 @@ and explicit owner authorization.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, Mapping
 
 from rewardbench.blindplay import model_providers as providers
@@ -29,6 +31,43 @@ def _require_sha256(value: str, *, field: str) -> str:
     if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
         raise ValueError(f"{field} must be a lowercase 64-hex SHA-256 digest")
     return value
+
+
+def file_sha256(path: Path) -> str:
+    """Stream-compute lowercase 64-hex SHA-256 of a local model weight file."""
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_declared_artifact_hashes(
+    provenance: LocalProvenance,
+    *,
+    weights_path: Path,
+    mmproj_path: Path | None = None,
+) -> dict[str, str]:
+    """Verify local weight files on disk match declared provenance SHA-256 digests."""
+    actual_weights = file_sha256(weights_path)
+    if actual_weights != provenance.weights_sha256:
+        raise ValueError(
+            f"weights file {weights_path} sha256 {actual_weights} != declared {provenance.weights_sha256}"
+        )
+    out = {
+        "sha256_verification_scope": "verified_local_files",
+        "verified_weights_sha256": actual_weights,
+    }
+    if provenance.mmproj_sha256 is not None:
+        if mmproj_path is None:
+            raise ValueError("mmproj_path is required when provenance declares mmproj_sha256")
+        actual_mmproj = file_sha256(mmproj_path)
+        if actual_mmproj != provenance.mmproj_sha256:
+            raise ValueError(
+                f"mmproj file {mmproj_path} sha256 {actual_mmproj} != declared {provenance.mmproj_sha256}"
+            )
+        out["verified_mmproj_sha256"] = actual_mmproj
+    return out
 
 
 @dataclass(frozen=True)
