@@ -66,7 +66,7 @@ class LocalAuthorization:
         if self.host not in _LOOPBACK_HOSTS:
             raise LocalGateRefused(f"refusing non-loopback host {self.host!r}; local transport accepts loopback only")
         resolved = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
-        if not resolved or all_non_loopback(resolved):
+        if not resolved or has_non_loopback_peer(resolved):
             raise LocalGateRefused(f"host {self.host!r} did not resolve strictly to loopback addresses")
         if type(self.max_model_calls) is not int or self.max_model_calls < 1:
             raise LocalGateRefused("max_model_calls must be a positive integer")
@@ -74,13 +74,13 @@ class LocalAuthorization:
             raise LocalGateRefused("model_id must be a non-empty string")
 
 
-def all_non_loopback(resolved: list[Any]) -> bool:
+def has_non_loopback_peer(resolved: list[Any]) -> bool:
     return not all(ipaddress.ip_address(item[4][0]).is_loopback for item in resolved)
 
 
 def _http_connection(host: str, port: int, timeout: float) -> http.client.HTTPConnection:
     resolved = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    if not resolved or not all(ipaddress.ip_address(item[4][0]).is_loopback for item in resolved):
+    if not resolved or has_non_loopback_peer(resolved):
         raise LocalGateRefused(f"refusing non-loopback resolved peer for {host!r}")
     return http.client.HTTPConnection(resolved[0][4][0], port, timeout=timeout)
 

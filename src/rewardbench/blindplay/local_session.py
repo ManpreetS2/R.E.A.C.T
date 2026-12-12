@@ -21,6 +21,7 @@ from rewardbench.blindplay import (
     local_providers as lp,
     local_transport as lt,
     model_gateway,
+    model_providers as providers,
     offline_demo,
     spend_ledger,
 )
@@ -279,7 +280,15 @@ def main(argv: list[str] | None = None) -> int:
             ledger_path=args.ledger,
             player_label=f"track-b-local:{session.authorization.model_id}",
         )
-    except (lt.LocalGateRefused, model_gateway.LiveCallsDisabled, spend_ledger.LedgerCorrupt, ValueError, FileExistsError) as exc:
+    except (
+        lt.LocalGateRefused,
+        model_gateway.LiveCallsDisabled,
+        providers.TransportTimeout,
+        spend_ledger.LedgerCorrupt,
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, default=str))

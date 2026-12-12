@@ -68,6 +68,8 @@ def test_provenance_validation_and_mmproj_requirement():
         _prov(weights_sha256="not-a-sha")
     with pytest.raises(ValueError, match="temperature"):
         _prov(temperature="-0.1")
+    with pytest.raises(ValueError, match="invalid decimal sampling"):
+        _prov(temperature="abc")
     with pytest.raises(ValueError, match="non-empty string"):
         _prov(temperature=0.0)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="non-empty string"):
@@ -183,6 +185,10 @@ def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch)
         loc_t.LocalAuthorization(config_sha256="short", model_id="qwen3-vl", host="127.0.0.1", port=8080, max_model_calls=10)
     with pytest.raises(loc_t.LocalGateRefused, match="invalid loopback port"):
         loc_t.LocalAuthorization(config_sha256="0" * 64, model_id="qwen3-vl", host="127.0.0.1", port=70000, max_model_calls=10)
+    with monkeypatch.context() as mp_ctx:
+        mp_ctx.setattr(socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 8080))])
+        with pytest.raises(loc_t.LocalGateRefused, match="loopback"):
+            loc_t.LocalAuthorization(config_sha256="0" * 64, model_id="qwen3-vl", host="localhost", port=8080, max_model_calls=10)
 
     prov = _prov()
     adapter = lp.OpenAICompatibleLocalAdapter(prov)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
 
 from rewardbench.blindplay import model_providers as providers
@@ -75,8 +75,11 @@ class LocalProvenance:
             val = getattr(self, name)
             if not isinstance(val, str) or not val.strip():
                 raise ValueError(f"{name} must be a non-empty string")
-        temp = Decimal(self.temperature)
-        top_p = Decimal(self.top_p)
+        try:
+            temp = Decimal(self.temperature)
+            top_p = Decimal(self.top_p)
+        except InvalidOperation as exc:
+            raise ValueError(f"invalid decimal sampling value: {exc}") from None
         if not temp.is_finite() or temp < 0 or temp > 2:
             raise ValueError("temperature must be between 0 and 2")
         if not top_p.is_finite() or top_p <= 0 or top_p > 1:
