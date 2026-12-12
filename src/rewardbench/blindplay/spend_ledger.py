@@ -27,6 +27,7 @@ from typing import Any, Iterator
 SCHEMA = "react.blindplay.spend-ledger.v1"
 MODE_OFFLINE_MOCK = "offline-mock"
 MODE_LIVE = "live"
+MODE_LOCAL_ZERO = "local-zero"
 _GENESIS = "0" * 64
 _MICRO = Decimal("0.000000001")
 
@@ -118,7 +119,7 @@ class LedgerState:
 
 class SpendLedger:
     def __init__(self, path: Path, *, mode: str) -> None:
-        if mode not in (MODE_OFFLINE_MOCK, MODE_LIVE):
+        if mode not in (MODE_OFFLINE_MOCK, MODE_LIVE, MODE_LOCAL_ZERO):
             raise ValueError(f"unknown ledger mode {mode!r}")
         self.path = Path(path)
         self.mode = mode

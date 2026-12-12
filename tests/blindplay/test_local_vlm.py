@@ -1,0 +1,407 @@
+"""Offline & loopback tests for segregated Track B local open-weight VLM adapters.
+
+No remote calls, no model downloads, no paid spending, and ``LIVE_CALLS_PERMITTED`` / ``LOCAL_VLM_PERMITTED`` remain
+``False`` by default.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.client
+import json
+import socket
+import threading
+from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+
+from rewardbench.blindplay import (
+    contract,
+    host as host_mod,
+    isolation,
+    local_providers as lp,
+    local_transport as loc_t,
+    model_gateway as mg,
+    model_providers as mp,
+    offline_demo,
+    replay,
+    spend_ledger as sl,
+)
+
+FAKE_WEIGHTS_SHA = "a" * 64
+FAKE_MMPROJ_SHA = "b" * 64
+ZERO_PRICING = mg.ModelPricing("0", "0", source="local-inference-0-usd")
+
+
+def _prov(**overrides: Any) -> lp.LocalProvenance:
+    defaults: dict[str, Any] = dict(
+        engine="llama.cpp",
+        engine_version="b4500",
+        hf_repo="unsloth/Qwen3-VL-8B-Instruct-GGUF",
+        hf_revision="0123456789abcdef",
+        quantization="Q4_K_M",
+        weights_sha256=FAKE_WEIGHTS_SHA,
+        mmproj_sha256=FAKE_MMPROJ_SHA,
+        context_tokens=16384,
+        temperature="0.0",
+        top_p="1.0",
+        seed=0,
+        host_chip="Apple M4",
+        host_os="macOS",
+        host_ram_gb=24,
+    )
+    defaults.update(overrides)
+    return lp.LocalProvenance(**defaults)
+
+
+def test_provenance_validation_and_mmproj_requirement():
+    with pytest.raises(ValueError, match="mmproj_sha256"):
+        _prov(engine="llama.cpp", mmproj_sha256=None)
+    # Non-llama.cpp stacks may bundle weights into one digest without a separate mmproj.
+    mlx = _prov(engine="mlx-vlm", quantization="4-bit", mmproj_sha256=None)
+    assert dict(mlx.settings_tuple())["engine"] == "mlx-vlm"
+    with pytest.raises(ValueError, match="weights_sha256"):
+        _prov(weights_sha256="not-a-sha")
+    with pytest.raises(ValueError, match="temperature"):
+        _prov(temperature="-0.1")
+
+
+def test_local_adapter_formats_openai_messages_and_folds_tool_images():
+    adapter = lp.OpenAICompatibleLocalAdapter(_prov(fold_tool_images_to_user=True))
+    b64_img = base64.b64encode(b"fake-png").decode("ascii")
+    neutral = {
+        "model": "Qwen3-VL-8B-Instruct-Q4_K_M",
+        "system": contract.OBJECTIVE,
+        "tools": list(contract.V2.tools),
+        "max_output_tokens": 512,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": contract.OBJECTIVE},
+                    {"type": "image", "media_type": "image/png", "seq": 1, "sha256": "0" * 64, "base64": b64_img},
+                ],
+            },
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Checking telemetry."}],
+                "tool_calls": [
+                    {"id": "call_1", "name": "observe", "arguments": {}},
+                    {"id": "call_2", "name": "act", "arguments": {"keys": ["ArrowUp"], "frames": 10}},
+                ],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "content": [
+                    {"type": "text", "text": '{"episode":1}'},
+                    {"type": "image", "media_type": "image/png", "seq": 2, "sha256": "1" * 64, "base64": b64_img},
+                ],
+                "is_error": False,
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "content": [
+                    {"type": "text", "text": '{"episode":1,"frames_advanced":10}'},
+                    {"type": "image", "media_type": "image/png", "seq": 3, "sha256": "2" * 64, "base64": b64_img},
+                ],
+                "is_error": False,
+            },
+        ],
+    }
+    wire = adapter.build_request(neutral)
+    assert wire["model"] == "Qwen3-VL-8B-Instruct-Q4_K_M"
+    assert wire["tool_choice"] == "auto" and wire["stream"] is False
+    assert wire["temperature"] == 0.0 and wire["seed"] == 0
+    roles = [m["role"] for m in wire["messages"]]
+    # Both OpenAI tool messages stay contiguous right after assistant tool_calls before folded user screenshot message.
+    assert roles == ["system", "user", "assistant", "tool", "tool", "user"]
+    assert isinstance(wire["messages"][3]["content"], str)
+    assert len(wire["messages"][5]["content"]) == 2
+    assert wire["messages"][5]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_local_adapter_parse_response_strict():
+    adapter = lp.OpenAICompatibleLocalAdapter(_prov())
+    ok = mp.TransportResponse(
+        200,
+        {
+            "id": "chatcmpl-1",
+            "model": "Qwen3-VL-8B-Instruct-Q4_K_M",
+            "choices": [
+                {
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {"id": "c1", "type": "function", "function": {"name": "act", "arguments": '{"keys":["ArrowUp"],"frames":30}'}}
+                        ],
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 1400, "completion_tokens": 25},
+        },
+        headers={"x-request-id": "req-local-1"},
+    )
+    reply = adapter.parse_response(ok)
+    assert reply.stop == "tool_use"
+    assert reply.text == ""
+    assert reply.tool_calls == ({"id": "c1", "name": "act", "arguments": {"keys": ["ArrowUp"], "frames": 30}},)
+    assert reply.usage == mp.Usage(input_tokens=1400, output_tokens=25)
+    assert reply.request_id == "req-local-1"
+
+    bad_args = mp.TransportResponse(
+        200,
+        {
+            "model": "Qwen3-VL-8B-Instruct-Q4_K_M",
+            "choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [{"id": "c1", "function": {"name": "act", "arguments": "[1,2]"}}]}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        },
+    )
+    with pytest.raises(mp.ProviderProtocolError, match="JSON object"):
+        adapter.parse_response(bad_args)
+
+
+def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch):
+    assert mg.LIVE_CALLS_PERMITTED is False
+    assert loc_t.LOCAL_VLM_PERMITTED is False
+
+    with pytest.raises(loc_t.LocalGateRefused, match="non-loopback"):
+        loc_t.LocalAuthorization(config_sha256="x" * 64, model_id="qwen3-vl", host="example.com", port=8080, max_model_calls=10)
+
+    prov = _prov()
+    adapter = lp.OpenAICompatibleLocalAdapter(prov)
+    cfg = mg.GatewayConfig(
+        provider_id="local-openai",
+        model_id="Qwen3-VL-8B-Instruct-Q4_K_M",
+        pricing=ZERO_PRICING,
+        session_cap_usd="0",
+        cumulative_cap_usd="0",
+        adapter_settings=adapter.settings(),
+    )
+    auth = loc_t.LocalAuthorization(
+        config_sha256=cfg.sha256(),
+        model_id=cfg.model_id,
+        host="127.0.0.1",
+        port=8080,
+        max_model_calls=10,
+    )
+    transport = loc_t.LoopbackLocalTransport(auth)
+    ledger = sl.SpendLedger(tmp_path / "local.jsonl", mode=sl.MODE_LOCAL_ZERO)
+
+    with pytest.raises(mg.LiveCallsDisabled, match="local VLM calls are disabled"):
+        mg.VisionGateway(cfg, adapter, transport, ledger, session_id="s1")
+
+    with pytest.raises(mg.LiveCallsDisabled):
+        transport.send({"model": cfg.model_id, "messages": []}, 5.0)
+
+    # Even with local flag toggled in test, wrong ledger or unexpected wire field must refuse.
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    mock_ledger = sl.SpendLedger(tmp_path / "mock.jsonl", mode=sl.MODE_OFFLINE_MOCK)
+    with pytest.raises(mg.LiveCallsDisabled, match="local-zero ledger"):
+        mg.VisionGateway(cfg, adapter, transport, mock_ledger, session_id="s2")
+    with pytest.raises(mg.LiveCallsDisabled, match="unexpected local wire fields"):
+        transport.send({"model": cfg.model_id, "messages": [], "extra_field": 1}, 5.0)
+
+
+def test_local_memory_budget_preflight():
+    assert loc_t.check_local_memory_budget(required_free_gb=10.0, free_gb_provider=lambda: 14.5) == 14.5
+    with pytest.raises(loc_t.LocalGateRefused, match="insufficient available memory"):
+        loc_t.check_local_memory_budget(required_free_gb=10.0, free_gb_provider=lambda: 7.25)
+
+
+class _MockOpenAILocalServer:
+    def __init__(self, model_id: str, replies: list[dict[str, Any]]) -> None:
+        self.model_id = model_id
+        self.replies = list(replies)
+        self.requests: list[dict[str, Any]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if self.path != loc_t.MODELS_PATH:
+                    self.send_error(404)
+                    return
+                payload = {"object": "list", "data": [{"id": outer.model_id, "object": "model"}]}
+                data = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self) -> None:
+                if self.path != loc_t.CHAT_COMPLETIONS_PATH:
+                    self.send_error(404)
+                    return
+                raw = self.rfile.read(int(self.headers["content-length"]))
+                body = json.loads(raw)
+                outer.requests.append(body)
+                payload = outer.replies.pop(0) if outer.replies else {
+                    "id": "end",
+                    "model": outer.model_id,
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "done"}}],
+                    "usage": {"prompt_tokens": 500, "completion_tokens": 10},
+                }
+                data = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("x-request-id", f"loc_{len(outer.requests)}")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def port(self) -> int:
+        return int(self.server.server_address[1])
+
+    def connection(self, host: str, port: int, timeout: float) -> http.client.HTTPConnection:
+        assert host == "127.0.0.1"
+        return http.client.HTTPConnection(host, port, timeout=timeout)
+
+
+def _isolation_reason() -> str | None:
+    reason = isolation.supported()
+    if reason:
+        return reason
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            p.chromium.launch().close()
+    except Exception as exc:  # noqa: BLE001
+        return f"browser unavailable: {str(exc).splitlines()[0]}"
+    return None
+
+
+_ISO_REASON = _isolation_reason()
+
+
+@pytest.mark.skipif(_ISO_REASON is not None, reason=_ISO_REASON or "")
+def test_complete_local_loopback_path_in_sandbox(tmp_path, monkeypatch):
+    real_create = socket.create_connection
+
+    def loopback_only(address, *args, **kwargs):
+        assert address[0] == "127.0.0.1", f"unexpected socket target {address}"
+        return real_create(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", loopback_only)
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    assert mg.LIVE_CALLS_PERMITTED is False
+
+    model_id = "Qwen3-VL-8B-Instruct-Q4_K_M"
+
+    def make_reply(cid: str, keys: list[str], frames: int) -> dict[str, Any]:
+        return {
+            "id": f"chatcmpl-{cid}",
+            "model": model_id,
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{
+                        "id": cid,
+                        "type": "function",
+                        "function": {"name": "act", "arguments": json.dumps({"keys": keys, "frames": frames})},
+                    }],
+                },
+            }],
+            "usage": {"prompt_tokens": 1600, "completion_tokens": 20},
+        }
+
+    srv = _MockOpenAILocalServer(
+        model_id,
+        [
+            make_reply("a", ["ArrowUp"], 60),
+            make_reply("b", ["ArrowLeft", "Space"], 45),
+            make_reply("s", ["KeyS"], 120),
+            make_reply("c", [], 120),
+            make_reply("d", [], 120),
+            make_reply("e", [], 120),
+        ],
+    )
+    try:
+        prov = _prov()
+        adapter = lp.OpenAICompatibleLocalAdapter(prov)
+        config = mg.GatewayConfig(
+            provider_id="local-openai",
+            model_id=model_id,
+            pricing=ZERO_PRICING,
+            session_cap_usd="0",
+            cumulative_cap_usd="0",
+            max_episodes=1,
+            max_model_calls=6,
+            adapter_settings=adapter.settings(),
+        )
+        auth = loc_t.LocalAuthorization(
+            config_sha256=config.sha256(),
+            model_id=model_id,
+            host="127.0.0.1",
+            port=srv.port,
+            max_model_calls=6,
+        )
+        transport = loc_t.LoopbackLocalTransport(auth, connection_factory=srv.connection)
+        assert transport.probe_model_id() == model_id
+        ledger_path = tmp_path / "local-ledger.jsonl"
+        ledger = sl.SpendLedger(ledger_path, mode=sl.MODE_LOCAL_ZERO)
+        out = tmp_path / "local-session"
+        gateway = mg.VisionGateway(
+            config,
+            adapter,
+            transport,
+            ledger,
+            session_id="local-smoke",
+        )
+        manifest = host_mod.Host(
+            host_mod.HostConfig(
+                out=out,
+                mode="model",
+                keyset=contract.V2.keyset,
+                max_episodes=1,
+                episode_frame_budget=8000,
+                max_wall_seconds=config.max_wall_seconds,
+                max_requests=1000,
+                player_label="pytest local-loopback (NOT REAL MODEL)",
+            ),
+            gateway=gateway,
+        ).run()
+
+        audit = offline_demo.audit_session(out, ledger_path)
+        assert manifest["status"] == "closed"
+        assert manifest["player_is_ai"] is True
+        assert manifest["gateway_session"]["stop_reason"] == "model_call_limit"
+        assert ledger.state().spent == Decimal(0)
+        assert ledger.state().open_reservations == {}
+        assert audit["transcript"]["valid"] and audit["ledger_open_reservations"] == []
+        assert audit["max_images_in_a_call"] <= 4 and audit["privileged_words_sent"] == []
+
+        referee = [json.loads(x) for x in (out / "referee/player_transcript.jsonl").read_text(encoding="utf-8").splitlines()]
+        acts = [(e["request"]["keys"], e["request"]["frames"]) for e in referee if e["request"]["tool"] == "act"]
+        assert acts == [(["ArrowUp"], 60), (["ArrowLeft", "Space"], 45), ([], 120), ([], 120), ([], 120)]
+
+        # Verify exact last-four real PNG screenshots reached the localhost OpenAI server.
+        shown = [e["response"]["image"]["sha256"] for e in referee if "image" in e["response"]]
+        sent: list[str] = []
+        for msg in srv.requests[-1]["messages"]:
+            if isinstance(msg.get("content"), list):
+                for part in msg["content"]:
+                    if part.get("type") == "image_url":
+                        _, b64_data = part["image_url"]["url"].split(",", 1)
+                        sent.append(hashlib.sha256(base64.b64decode(b64_data)).hexdigest())
+        assert sent == shown[-5:-1]
+        assert replay.replay(out / "referee")["reproduced"]
+    finally:
+        srv.server.shutdown()
+        srv.server.server_close()

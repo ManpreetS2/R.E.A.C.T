@@ -104,6 +104,17 @@ class ModelPricing:
                 (self.threshold_input_tokens is None) != (self.over_threshold_output_per_mtok is None):
             raise ValueError("a price threshold needs both over-threshold rates")
 
+    @property
+    def is_zero(self) -> bool:
+        """True only when every input/output/over-threshold token rate is strictly $0."""
+        zero = Decimal(0)
+        return (
+            self.input_per_mtok == zero
+            and self.output_per_mtok == zero
+            and (self.over_threshold_input_per_mtok or zero) == zero
+            and (self.over_threshold_output_per_mtok or zero) == zero
+        )
+
     def cost(self, usage: providers.Usage) -> Decimal:
         over = self.threshold_input_tokens is not None and usage.total_input_tokens > self.threshold_input_tokens
         rate_in = self.over_threshold_input_per_mtok if over else self.input_per_mtok
@@ -154,7 +165,10 @@ class GatewayConfig:
 
     def __post_init__(self) -> None:
         session, cumulative = spend_ledger.usd(self.session_cap_usd), spend_ledger.usd(self.cumulative_cap_usd)
-        if session <= 0 or cumulative <= 0 or session > cumulative:
+        if self.pricing.is_zero:
+            if session < 0 or cumulative < 0 or session > cumulative:
+                raise ValueError("spend caps must be non-negative and the session cap must not exceed the cumulative cap")
+        elif session <= 0 or cumulative <= 0 or session > cumulative:
             raise ValueError("spend caps must be positive and the session cap must not exceed the cumulative cap")
         contract.version_for(self.keyset)
         if self.keyset == contract.V1.keyset:
@@ -228,15 +242,30 @@ class VisionGateway:
     def __init__(self, config: GatewayConfig, adapter: providers.ProviderAdapter, transport: providers.Transport,
                  ledger: spend_ledger.SpendLedger, *, session_id: str, sink: Callable[[dict[str, Any]], None] | None = None,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
-        if not getattr(transport, "is_offline", False) and not LIVE_CALLS_PERMITTED:
-            raise LiveCallsDisabled("live model calls are disabled: only an offline transport may be used")
-        if transport.is_offline and ledger.mode != spend_ledger.MODE_OFFLINE_MOCK:
-            raise LiveCallsDisabled("an offline transport must not write to a live ledger")
-        if not transport.is_offline:
-            if ledger.mode != spend_ledger.MODE_LIVE:
-                raise LiveCallsDisabled("a live transport must write to a live ledger")
+        is_offline = bool(getattr(transport, "is_offline", False))
+        is_local = bool(getattr(transport, "is_local", False))
+        if is_offline and is_local:
+            raise ValueError("a transport cannot be both offline and local-loopback")
+        if is_local:
+            from rewardbench.blindplay import local_transport
+            if not local_transport.LOCAL_VLM_PERMITTED:
+                raise LiveCallsDisabled("local VLM calls are disabled: only an offline transport may be used")
+            if ledger.mode != spend_ledger.MODE_LOCAL_ZERO:
+                raise LiveCallsDisabled("a local transport must write to a local-zero ledger")
+            if not config.pricing.is_zero or spend_ledger.usd(config.session_cap_usd) != 0 or spend_ledger.usd(config.cumulative_cap_usd) != 0:
+                raise LiveCallsDisabled("a local transport must use zero-cost pricing and zero spend caps")
             if getattr(transport, "authorized_config_sha256", None) != config.sha256():
-                raise LiveCallsDisabled("the live transport was not authorized for this exact configuration")
+                raise LiveCallsDisabled("the local transport was not authorized for this exact configuration")
+        else:
+            if not is_offline and not LIVE_CALLS_PERMITTED:
+                raise LiveCallsDisabled("live model calls are disabled: only an offline transport may be used")
+            if is_offline and ledger.mode != spend_ledger.MODE_OFFLINE_MOCK:
+                raise LiveCallsDisabled("an offline transport must not write to a live ledger")
+            if not is_offline:
+                if ledger.mode != spend_ledger.MODE_LIVE:
+                    raise LiveCallsDisabled("a live transport must write to a live ledger")
+                if getattr(transport, "authorized_config_sha256", None) != config.sha256():
+                    raise LiveCallsDisabled("the live transport was not authorized for this exact configuration")
         if tuple(tuple(x) for x in config.adapter_settings) != tuple(getattr(adapter, "settings", tuple)()):
             raise ValueError("the configuration and the adapter disagree on the request settings")
         if adapter.provider_id != config.provider_id:
