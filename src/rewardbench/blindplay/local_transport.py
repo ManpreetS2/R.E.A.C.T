@@ -7,6 +7,7 @@ keys, and unverified request fields are rejected fail-closed.
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -23,6 +24,7 @@ LOCAL_VLM_PERMITTED = False
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 MODELS_PATH = "/v1/models"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _ALLOWED_LOCAL_WIRE_FIELDS = frozenset({
     "model",
@@ -57,18 +59,30 @@ class LocalAuthorization:
     keyset: str = contract.V2.keyset
 
     def __post_init__(self) -> None:
-        if self.host not in _LOOPBACK_HOSTS:
-            raise LocalGateRefused(f"refusing non-loopback host {self.host!r}; local transport accepts loopback only")
+        if not isinstance(self.config_sha256, str) or not _SHA256_RE.fullmatch(self.config_sha256):
+            raise LocalGateRefused("config_sha256 must be a lowercase 64-hex SHA-256 digest")
         if type(self.port) is not int or not (1 <= self.port <= 65535):
             raise LocalGateRefused(f"invalid loopback port {self.port!r}")
+        if self.host not in _LOOPBACK_HOSTS:
+            raise LocalGateRefused(f"refusing non-loopback host {self.host!r}; local transport accepts loopback only")
+        resolved = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        if not resolved or all_non_loopback(resolved):
+            raise LocalGateRefused(f"host {self.host!r} did not resolve strictly to loopback addresses")
         if type(self.max_model_calls) is not int or self.max_model_calls < 1:
             raise LocalGateRefused("max_model_calls must be a positive integer")
         if not isinstance(self.model_id, str) or not self.model_id.strip():
             raise LocalGateRefused("model_id must be a non-empty string")
 
 
+def all_non_loopback(resolved: list[Any]) -> bool:
+    return not all(ipaddress.ip_address(item[4][0]).is_loopback for item in resolved)
+
+
 def _http_connection(host: str, port: int, timeout: float) -> http.client.HTTPConnection:
-    return http.client.HTTPConnection(host, port, timeout=timeout)
+    resolved = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not resolved or not all(ipaddress.ip_address(item[4][0]).is_loopback for item in resolved):
+        raise LocalGateRefused(f"refusing non-loopback resolved peer for {host!r}")
+    return http.client.HTTPConnection(resolved[0][4][0], port, timeout=timeout)
 
 
 def _macos_free_memory_gb() -> float:

@@ -1,6 +1,6 @@
 # Zero-Cost Visual AI Inference Assessment (R.E.A.C.T.)
 
-**Status:** Supporting technical literature and feasibility assessment only (`$0`, no installation, no model downloads, no experiments executed).
+**Status:** Supporting technical literature and feasibility assessment only (`$0`, no installation, no model downloads, no experiments executed). External provider quotas, tier rules, and program grants were retrieved from public web documentation on **2026-12-11** and must be re-verified in the provider dashboard before any future session.
 **Protocol constraint:** Accepted protocol **P1 v1** (`c6506406d5686d1cabf090d4f353a038eb19d504`) and the frozen Windows-only scripted baseline authorization (`ff51bd3796fa1a938d343906d2d3644de2b9f144`) remain **unchanged**. Non-Anthropic models, local runtimes, or macOS platforms cannot substitute for P1 v1 (`claude-haiku-5-5` on Windows) without a separate Track B addendum.
 
 ---

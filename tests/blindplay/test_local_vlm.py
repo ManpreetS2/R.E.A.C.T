@@ -23,6 +23,7 @@ from rewardbench.blindplay import (
     host as host_mod,
     isolation,
     local_providers as lp,
+    local_session as ls,
     local_transport as loc_t,
     model_gateway as mg,
     model_providers as mp,
@@ -67,6 +68,11 @@ def test_provenance_validation_and_mmproj_requirement():
         _prov(weights_sha256="not-a-sha")
     with pytest.raises(ValueError, match="temperature"):
         _prov(temperature="-0.1")
+    with pytest.raises(ValueError, match="non-empty string"):
+        _prov(temperature=0.0)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="non-empty string"):
+        _prov(top_p=True)  # type: ignore[arg-type]
+    assert all(isinstance(k, str) and isinstance(v, str) for k, v in mlx.settings_tuple())
 
 
 def test_local_adapter_formats_openai_messages_and_folds_tool_images():
@@ -172,7 +178,11 @@ def test_local_gates_default_closed_and_loopback_enforced(tmp_path, monkeypatch)
     assert loc_t.LOCAL_VLM_PERMITTED is False
 
     with pytest.raises(loc_t.LocalGateRefused, match="non-loopback"):
-        loc_t.LocalAuthorization(config_sha256="x" * 64, model_id="qwen3-vl", host="example.com", port=8080, max_model_calls=10)
+        loc_t.LocalAuthorization(config_sha256="0" * 64, model_id="qwen3-vl", host="example.com", port=8080, max_model_calls=10)
+    with pytest.raises(loc_t.LocalGateRefused, match="64-hex"):
+        loc_t.LocalAuthorization(config_sha256="short", model_id="qwen3-vl", host="127.0.0.1", port=8080, max_model_calls=10)
+    with pytest.raises(loc_t.LocalGateRefused, match="invalid loopback port"):
+        loc_t.LocalAuthorization(config_sha256="0" * 64, model_id="qwen3-vl", host="127.0.0.1", port=70000, max_model_calls=10)
 
     prov = _prov()
     adapter = lp.OpenAICompatibleLocalAdapter(prov)
@@ -402,6 +412,85 @@ def test_complete_local_loopback_path_in_sandbox(tmp_path, monkeypatch):
                         sent.append(hashlib.sha256(base64.b64decode(b64_data)).hexdigest())
         assert sent == shown[-5:-1]
         assert replay.replay(out / "referee")["reproduced"]
+    finally:
+        srv.server.shutdown()
+        srv.server.server_close()
+
+
+def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
+    assert ls.main(["template"]) == 0
+    tpl = json.loads(capsys.readouterr().out)
+    assert tpl["schema"] == ls.LOCAL_AUTHORIZATION_SCHEMA
+    assert tpl["provider_id"] == "local-openai"
+    assert tpl["keyset"] == contract.V2.keyset
+
+    auth_file = tmp_path / "local_auth.json"
+    auth_file.write_text(json.dumps(tpl), encoding="utf-8")
+    assert ls.main([
+        "run",
+        "--authorization",
+        str(auth_file),
+        "--ledger",
+        str(tmp_path / "ledger.jsonl"),
+        "--out",
+        str(tmp_path / "out"),
+    ]) == 2
+    assert "REFUSED:" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(_ISO_REASON is not None, reason=_ISO_REASON or "")
+def test_local_session_open_gate_and_run_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    model_id = "Qwen3-VL-8B-Instruct-Q4_K_M"
+    srv = _MockOpenAILocalServer(
+        model_id,
+        [{
+            "id": "cmpl-1",
+            "model": model_id,
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "act", "arguments": '{"keys":["ArrowUp"],"frames":15}'}}],
+                },
+            }],
+            "usage": {"prompt_tokens": 1300, "completion_tokens": 12},
+        }],
+    )
+    try:
+        commit = "d" * 40
+        auth_data = dict(
+            ls.template(),
+            approved_by="pytest",
+            git_commit=commit,
+            engine_version="b4500",
+            hf_revision="rev1",
+            weights_sha256=FAKE_WEIGHTS_SHA,
+            mmproj_sha256=FAKE_MMPROJ_SHA,
+            port=srv.port,
+            max_model_calls=1,
+        )
+        _, cfg = ls.build_local_config(auth_data)
+        auth_data["config_sha256"] = cfg.sha256()
+        auth_file = tmp_path / "auth.json"
+        auth_file.write_text(json.dumps(auth_data), encoding="utf-8")
+        ledger_path = tmp_path / "ledger.jsonl"
+
+        session = ls.open_local_gate(
+            authorization_path=auth_file,
+            ledger_path=ledger_path,
+            connection_factory=srv.connection,
+            state=lambda: {"commit": commit, "dirty": False},
+            free_gb_provider=lambda: 15.0,
+        )
+        out = tmp_path / "session-out"
+        report = ls.run_local_session(session, out=out, ledger_path=ledger_path, player_label="pytest track-b gate")
+        assert report["host_status"] == "closed"
+        assert report["player_is_ai"] is True
+        assert report["gateway"]["stop_reason"] == "model_call_limit"
+        assert report["audit"]["transcript"]["valid"]
+        assert session.ledger.state().spent == Decimal(0)
     finally:
         srv.server.shutdown()
         srv.server.server_close()

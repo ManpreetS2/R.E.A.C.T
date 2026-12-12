@@ -71,6 +71,10 @@ class LocalProvenance:
                 raise ValueError(f"{name} must be a positive integer")
         if type(self.seed) is not int or self.seed < 0:
             raise ValueError("seed must be a non-negative integer")
+        for name in ("temperature", "top_p"):
+            val = getattr(self, name)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"{name} must be a non-empty string")
         temp = Decimal(self.temperature)
         top_p = Decimal(self.top_p)
         if not temp.is_finite() or temp < 0 or temp > 2:
