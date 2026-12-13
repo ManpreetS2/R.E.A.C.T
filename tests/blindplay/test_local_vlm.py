@@ -7,6 +7,7 @@ No remote calls, no model downloads, no paid spending, and ``LIVE_CALLS_PERMITTE
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import http.client
 import json
@@ -34,6 +35,7 @@ from rewardbench.blindplay import (
 
 FAKE_WEIGHTS_SHA = "a" * 64
 FAKE_MMPROJ_SHA = "b" * 64
+HF_REV = "c" * 40
 ZERO_PRICING = mg.ModelPricing("0", "0", source="local-inference-0-usd")
 
 
@@ -42,7 +44,7 @@ def _prov(**overrides: Any) -> lp.LocalProvenance:
         engine="llama.cpp",
         engine_version="b4500",
         hf_repo="unsloth/Qwen3-VL-8B-Instruct-GGUF",
-        hf_revision="0123456789abcdef",
+        hf_revision=HF_REV,
         quantization="Q4_K_M",
         weights_sha256=FAKE_WEIGHTS_SHA,
         mmproj_sha256=FAKE_MMPROJ_SHA,
@@ -485,7 +487,7 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
             "git_commit": "e" * 40,
             "config_sha256": "0" * 64,
             "engine_version": "b4500",
-            "hf_revision": "r1",
+            "hf_revision": HF_REV,
             "weights_sha256": FAKE_WEIGHTS_SHA,
             "mmproj_sha256": FAKE_MMPROJ_SHA,
         }),
@@ -541,7 +543,7 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
         "git_commit": "e" * 40,
         "config_sha256": "0" * 64,
         "engine_version": "b4500",
-        "hf_revision": "rev1",
+        "hf_revision": HF_REV,
         "weights_sha256": FAKE_WEIGHTS_SHA,
         "mmproj_sha256": FAKE_MMPROJ_SHA,
         "provider_id": "anthropic",
@@ -552,9 +554,9 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
     with pytest.MonkeyPatch.context() as mp_ctx:
         mp_ctx.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
         with pytest.raises(loc_t.LocalGateRefused, match="proxy"):
-            ls.open_local_gate(authorization_path=auth_file, ledger_path=tmp_path / "l2.jsonl", environ={"HTTP_PROXY": "http://127.0.0.1:9999"})
+            ls.open_local_gate(authorization_path=auth_file, ledger_path=tmp_path / "l2.jsonl", environ={"HTTP_PROXY": "http://127.0.0.1:9999"}, confirm=lambda a: None)
         with pytest.raises(loc_t.LocalGateRefused, match="cloud credential"):
-            ls.open_local_gate(authorization_path=auth_file, ledger_path=tmp_path / "l3.jsonl", environ={"ANTHROPIC_API_KEY": "sk-test"})
+            ls.open_local_gate(authorization_path=auth_file, ledger_path=tmp_path / "l3.jsonl", environ={"ANTHROPIC_API_KEY": "sk-test"}, confirm=lambda a: None)
 
     class _RedirectConn:
         def request(self, *args: Any, **kwargs: Any) -> None:
@@ -589,7 +591,7 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
             approved_by="test",
             git_commit="e" * 40,
             engine_version="b4500",
-            hf_revision="rev1",
+            hf_revision=HF_REV,
             weights_sha256=FAKE_WEIGHTS_SHA,
             mmproj_sha256=FAKE_MMPROJ_SHA,
         )
@@ -657,7 +659,7 @@ def test_local_session_open_gate_and_run_end_to_end(tmp_path, monkeypatch):
             approved_by="pytest",
             git_commit=commit,
             engine_version="b4500",
-            hf_revision="rev1",
+            hf_revision=HF_REV,
             weights_sha256=FAKE_WEIGHTS_SHA,
             mmproj_sha256=FAKE_MMPROJ_SHA,
             port=srv.port,
@@ -675,6 +677,7 @@ def test_local_session_open_gate_and_run_end_to_end(tmp_path, monkeypatch):
             connection_factory=srv.connection,
             state=lambda: {"commit": commit, "dirty": False},
             free_gb_provider=lambda: 15.0,
+            confirm=lambda a: None,
         )
         out = tmp_path / "session-out"
         report = ls.run_local_session(session, out=out, ledger_path=ledger_path, player_label="pytest track-b gate")
@@ -683,10 +686,217 @@ def test_local_session_open_gate_and_run_end_to_end(tmp_path, monkeypatch):
         assert report["gateway"]["stop_reason"] == "model_call_limit"
         assert len(report["authorization_sha256"]) == 64 and len(report["provenance_sha256"]) == 64
         assert report["declared_artifact_identity"]["declared_weights_sha256"] == FAKE_WEIGHTS_SHA
-        assert report["verified_loaded_identity"]["sha256_verification_scope"] == "declared_in_authorization_only"
-        assert report["verified_loaded_identity"]["probed_model_entry"]["id"] == model_id
+        assert "verified_loaded_identity" not in report
+        assert report["artifact_sha256_verification"]["sha256_verification_scope"] == "declared_in_authorization_only"
+        assert report["server_reported_identity"]["probed_model_entry"]["id"] == model_id
         assert report["audit"]["transcript"]["valid"]
         assert session.ledger.state().spent == Decimal(0)
     finally:
         srv.server.shutdown()
         srv.server.server_close()
+
+
+# --------------------------------------------------------------------------- OMEGA-C1 audit fixes (H1-H2, M1-M6, L1-L2)
+MODEL_ID = "Qwen3-VL-8B-Instruct-Q4_K_M"
+COMMIT = "f" * 40
+
+
+def _auth_file(tmp_path, **overrides: Any):
+    data = dict(ls.template(), approved_by="pytest", git_commit=COMMIT, engine_version="b4500", hf_revision=HF_REV,
+                weights_sha256=FAKE_WEIGHTS_SHA, mmproj_sha256=FAKE_MMPROJ_SHA)
+    data.update(overrides)
+    _, cfg = ls.build_local_config(data)
+    data["config_sha256"] = cfg.sha256()
+    path = tmp_path / f"auth-{len(list(tmp_path.glob('auth-*.json')))}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _open(tmp_path, monkeypatch, auth_path, *, confirm=lambda a: None, ledger_name="gate.jsonl", **kwargs: Any):
+    def fake_probe(self: Any, timeout: float = 5.0) -> str:
+        self.last_probed_model = {"id": self.authorization.model_id, "object": "model"}
+        return self.authorization.model_id
+
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    monkeypatch.setattr(loc_t.LoopbackLocalTransport, "probe_model_id", fake_probe)
+    return ls.open_local_gate(authorization_path=auth_path, ledger_path=tmp_path / ledger_name,
+                              state=lambda: {"commit": COMMIT, "dirty": False}, free_gb_provider=lambda: 16.0,
+                              environ={}, confirm=confirm, **kwargs)
+
+
+def test_h1_zero_caps_only_for_local_openai():
+    ok = mg.GatewayConfig(provider_id="local-openai", model_id=MODEL_ID, pricing=ZERO_PRICING,
+                          session_cap_usd="0", cumulative_cap_usd="0")
+    assert ok.pricing.is_zero
+    # The discriminating case: zero prices and $0/$0 caps on a cloud provider must still be refused.
+    with pytest.raises(ValueError, match="spend caps must be positive"):
+        mg.GatewayConfig(provider_id="anthropic", model_id="claude-haiku-5-5", pricing=ZERO_PRICING,
+                         session_cap_usd="0", cumulative_cap_usd="0")
+    with pytest.raises(ValueError, match="spend caps must be positive"):
+        mg.GatewayConfig(provider_id="offline", model_id="x", pricing=ZERO_PRICING, session_cap_usd="0", cumulative_cap_usd="0")
+    with pytest.raises(ValueError, match="spend caps must be positive"):
+        mg.GatewayConfig(provider_id="local-openai", model_id=MODEL_ID, pricing=mg.ModelPricing("1", "1", source="t"),
+                         session_cap_usd="0", cumulative_cap_usd="0")
+
+
+def test_h2_m6_local_branch_requires_real_loopback_class_and_local_provider(tmp_path, monkeypatch):
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    adapter = lp.OpenAICompatibleLocalAdapter(_prov())
+    cfg = mg.GatewayConfig(provider_id="local-openai", model_id=MODEL_ID, pricing=ZERO_PRICING,
+                           session_cap_usd="0", cumulative_cap_usd="0", adapter_settings=adapter.settings())
+    ledger = sl.SpendLedger(tmp_path / "zero.jsonl", mode=sl.MODE_LOCAL_ZERO)
+
+    class SpoofedLocal:
+        is_offline = False
+        is_local = True
+        authorized_config_sha256 = cfg.sha256()
+
+        def send(self, wire_request: dict[str, Any], timeout: float) -> Any:
+            raise AssertionError("must never be called")
+
+    # A self-declared is_local=True object falls to the live path, which stays shut while LIVE_CALLS_PERMITTED is False.
+    with pytest.raises(mg.LiveCallsDisabled, match="live model calls are disabled"):
+        mg.VisionGateway(cfg, adapter, SpoofedLocal(), ledger, session_id="spoof")  # type: ignore[arg-type]
+
+    # A genuine loopback transport bound to a non-local provider is refused outright.
+    cloud_cfg = mg.GatewayConfig(provider_id="anthropic", model_id=MODEL_ID, pricing=mg.ModelPricing("1", "5", source="t"),
+                                 session_cap_usd="1", cumulative_cap_usd="1")
+    loop = loc_t.LoopbackLocalTransport(loc_t.LocalAuthorization(config_sha256=cloud_cfg.sha256(), model_id=MODEL_ID,
+                                                                  host="127.0.0.1", port=8080, max_model_calls=1))
+    with pytest.raises(mg.LiveCallsDisabled, match="only the local-openai provider"):
+        mg.VisionGateway(cloud_cfg, adapter, loop, sl.SpendLedger(tmp_path / "live.jsonl", mode=sl.MODE_LIVE), session_id="x")
+
+    # A genuine loopback transport authorized for a different configuration is refused.
+    other = loc_t.LoopbackLocalTransport(loc_t.LocalAuthorization(config_sha256="1" * 64, model_id=MODEL_ID,
+                                                                   host="127.0.0.1", port=8080, max_model_calls=1))
+    with pytest.raises(mg.LiveCallsDisabled, match="not authorized for this exact configuration"):
+        mg.VisionGateway(cfg, adapter, other, ledger, session_id="y")
+
+    # And the correct pairing is accepted (no request is sent by construction).
+    good = loc_t.LoopbackLocalTransport(loc_t.LocalAuthorization(config_sha256=cfg.sha256(), model_id=MODEL_ID,
+                                                                  host="127.0.0.1", port=8080, max_model_calls=1))
+    assert mg.VisionGateway(cfg, adapter, good, ledger, session_id="z").is_model is True
+
+
+def test_h2_mutation_targets_match_exactly_once():
+    from pathlib import Path as _P
+    source = _P(mg.__file__).read_text(encoding="utf-8")
+    assert source.count('if not getattr(transport, "is_offline", False) and not LIVE_CALLS_PERMITTED:') == 1
+    assert source.count('if getattr(transport, "authorized_config_sha256", None) != config.sha256():') == 1
+    assert source.count("if ledger.mode != spend_ledger.MODE_LIVE:") == 1
+
+
+def test_m5_hf_revision_must_be_a_commit_sha(tmp_path):
+    for bad in ("main", "v1.0", "C" * 40, "c" * 39, "c" * 41):
+        with pytest.raises(ValueError, match="hf_revision"):
+            _prov(hf_revision=bad)
+    bad_file = tmp_path / "bad_rev.json"
+    data = json.loads(_auth_file(tmp_path).read_text(encoding="utf-8"))
+    data["hf_revision"] = "main"
+    bad_file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(loc_t.LocalGateRefused, match="hf_revision"):
+        ls.load_local_authorization(bad_file)
+
+
+def test_l1_finish_reason_mapping_and_type_errors():
+    adapter = lp.OpenAICompatibleLocalAdapter(_prov())
+    call = {"id": "c1", "type": "function", "function": {"name": "observe", "arguments": "{}"}}
+
+    def reply(finish: Any, calls: list[Any] | None) -> mp.TransportResponse:
+        msg: dict[str, Any] = {"role": "assistant", "content": None}
+        if calls is not None:
+            msg["tool_calls"] = calls
+        return mp.TransportResponse(200, {"model": MODEL_ID, "choices": [{"finish_reason": finish, "message": msg}],
+                                          "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+
+    assert adapter.parse_response(reply("stop", [call])).stop == "tool_use"
+    assert adapter.parse_response(reply(None, [call])).stop == "tool_use"
+    assert adapter.parse_response(reply("tool_calls", [call])).stop == "tool_use"
+    assert adapter.parse_response(reply("stop", None)).stop == "end_turn"
+    assert adapter.parse_response(reply("tool_calls", None)).stop == "other"
+    assert adapter.parse_response(reply("length", [call])).stop == "max_tokens"
+    assert adapter.parse_response(reply("weird", None)).stop == "other"
+    for bad in (["stop"], {"r": 1}, 5, True):
+        with pytest.raises(mp.ProviderProtocolError, match="finish_reason"):
+            adapter.parse_response(reply(bad, [call]))
+
+
+@pytest.mark.parametrize("name", ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_ORG_ID", "AZURE_OPENAI_API_KEY",
+                                  "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "HF_TOKEN",
+                                  "HUGGING_FACE_HUB_TOKEN", "GROQ_API_KEY", "MISTRAL_API_KEY", "XAI_API_KEY",
+                                  "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"])
+def test_l2_cloud_credentials_refuse_local_gate(tmp_path, monkeypatch, name):
+    assert ls.ambient_cloud_credentials({name: "secret", "PATH": "/usr/bin"}) == [name]
+    assert ls.ambient_cloud_credentials({name: "   "}) == []
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    with pytest.raises(loc_t.LocalGateRefused, match="cloud credential") as info:
+        ls.open_local_gate(authorization_path=_auth_file(tmp_path), ledger_path=tmp_path / "l.jsonl",
+                           environ={name: "secret"}, confirm=lambda a: None)
+    assert "secret" not in str(info.value)
+
+
+def test_m3_confirm_is_mandatory(tmp_path, monkeypatch):
+    auth_path = _auth_file(tmp_path)
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    with pytest.raises(TypeError):
+        ls.open_local_gate(authorization_path=auth_path, ledger_path=tmp_path / "l.jsonl", environ={})  # type: ignore[call-arg]
+    with pytest.raises(loc_t.LocalGateRefused, match="confirmation callable"):
+        _open(tmp_path, monkeypatch, auth_path, confirm=None)
+
+
+def test_m1_artifact_hashes_verified_before_confirmation(tmp_path, monkeypatch):
+    weights, mmproj = tmp_path / "model.gguf", tmp_path / "mmproj.gguf"
+    weights.write_bytes(b"weights-bytes")
+    mmproj.write_bytes(b"mmproj-bytes")
+    auth_path = _auth_file(tmp_path, weights_sha256=hashlib.sha256(b"weights-bytes").hexdigest(),
+                           mmproj_sha256=hashlib.sha256(b"mmproj-bytes").hexdigest())
+    confirmed: list[str] = []
+
+    def confirm(auth: Any) -> None:
+        confirmed.append(auth.model_id)
+
+    # Declared only: the report must not claim verification.
+    session = _open(tmp_path, monkeypatch, auth_path, confirm=confirm)
+    assert session.artifact_verification == {"sha256_verification_scope": "declared_in_authorization_only"}
+    assert confirmed == [MODEL_ID]
+
+    verified = _open(tmp_path, monkeypatch, auth_path, confirm=confirm, ledger_name="v.jsonl",
+                     weights_path=weights, mmproj_path=mmproj)
+    assert verified.artifact_verification["sha256_verification_scope"] == "verified_local_files"
+    assert verified.artifact_verification["verified_weights_sha256"] == hashlib.sha256(b"weights-bytes").hexdigest()
+    assert len(confirmed) == 2
+
+    # llama.cpp pins mmproj, so verifying weights alone is refused; so are tampered or missing files. None confirms.
+    for kwargs in ({"weights_path": weights}, {"weights_path": tmp_path / "missing.gguf", "mmproj_path": mmproj},
+                   {"mmproj_path": mmproj}):
+        with pytest.raises(loc_t.LocalGateRefused):
+            _open(tmp_path, monkeypatch, auth_path, confirm=confirm, ledger_name="x.jsonl", **kwargs)
+    weights.write_bytes(b"tampered")
+    with pytest.raises(loc_t.LocalGateRefused, match="artifact verification failed"):
+        _open(tmp_path, monkeypatch, auth_path, confirm=confirm, ledger_name="y.jsonl", weights_path=weights, mmproj_path=mmproj)
+    assert len(confirmed) == 2
+
+
+def test_m4_run_local_session_reverifies_replaced_sessions(tmp_path, monkeypatch):
+    session = _open(tmp_path, monkeypatch, _auth_file(tmp_path))
+    ledger_path = tmp_path / "gate.jsonl"
+    ls._reverify_session(session, ledger_path)   # the untouched session passes
+    auth = session.authorization
+    prov = session.adapter.provenance
+    other_cfg = dataclasses.replace(session.config, max_model_calls=session.config.max_model_calls + 1)
+    swaps = {
+        "adapter": dataclasses.replace(session, adapter=lp.OpenAICompatibleLocalAdapter(prov)),
+        "ledger": dataclasses.replace(session, ledger=sl.SpendLedger(tmp_path / "other.jsonl", mode=sl.MODE_LOCAL_ZERO)),
+        "transport": dataclasses.replace(session, transport=loc_t.LoopbackLocalTransport(loc_t.LocalAuthorization(
+            config_sha256=auth.config_sha256, model_id=MODEL_ID, host="127.0.0.1", port=auth.port + 1,
+            max_model_calls=auth.max_model_calls))),
+        "config": dataclasses.replace(session, config=other_cfg),
+        "authorization": dataclasses.replace(session, authorization=dataclasses.replace(auth, max_model_calls=2)),
+    }
+    for part, forged in swaps.items():
+        assert forged._gate_token is session._gate_token   # replace() copies the sentinel, so it alone is not enough
+        with pytest.raises(loc_t.LocalGateRefused, match="LocalSession"):
+            ls.run_local_session(forged, out=tmp_path / f"out-{part}", ledger_path=ledger_path, player_label="x")
+    with pytest.raises(loc_t.LocalGateRefused, match="ledger"):
+        ls.run_local_session(session, out=tmp_path / "out-ledger-path", ledger_path=tmp_path / "other.jsonl", player_label="x")
+    assert not any((tmp_path / f"out-{part}").exists() for part in swaps)

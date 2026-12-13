@@ -18,6 +18,7 @@ from typing import Any, Mapping
 from rewardbench.blindplay import model_providers as providers
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_HF_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")   # an immutable Hugging Face commit, never a branch like "main"
 _SUPPORTED_ENGINES = ("llama.cpp", "mlx-vlm", "ollama")
 _LOCAL_STOPS = {
     "tool_calls": "tool_use",
@@ -99,6 +100,8 @@ class LocalProvenance:
                 raise ValueError(f"{name} must be a non-empty printable string")
         if type(self.fold_tool_images_to_user) is not bool:
             raise ValueError("fold_tool_images_to_user must be a bool")
+        if not _HF_COMMIT_RE.fullmatch(self.hf_revision):
+            raise ValueError("hf_revision must be a 40-hex lowercase Hugging Face commit SHA, not a branch or tag")
         _require_sha256(self.weights_sha256, field="weights_sha256")
         if self.engine == "llama.cpp":
             if self.mmproj_sha256 is None:
@@ -321,10 +324,15 @@ class OpenAICompatibleLocalAdapter:
                 calls.append({"id": call_id, "name": name, "arguments": parsed_args})
 
         finish = choice.get("finish_reason")
+        if finish is not None and not isinstance(finish, str):
+            raise providers.ProviderProtocolError("local finish_reason must be a string or null")
         if finish == "tool_calls" and not calls:
             stop = "other"
+        elif calls and finish in (None, "stop", "tool_calls"):
+            # llama.cpp and some mlx/ollama builds report "stop" even when the reply carries tool calls.
+            stop = "tool_use"
         else:
-            stop = _LOCAL_STOPS.get(finish, "tool_use" if calls and finish in (None, "stop") else "other")
+            stop = _LOCAL_STOPS.get(finish, "other")
 
         usage = providers.parse_usage(
             body.get("usage"),

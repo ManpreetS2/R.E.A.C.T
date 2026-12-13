@@ -31,16 +31,26 @@ from rewardbench.blindplay import (
 LOCAL_AUTHORIZATION_SCHEMA = "react.blindplay.track-b-local-authorization.v1"
 _PLACEHOLDER = "OWNER_"
 _REPOSITORY = Path(__file__).resolve().parents[3]
+# An in-process, module-private sentinel: it stops accidental construction of a LocalSession outside open_local_gate(),
+# but any code running in this interpreter could read it, so run_local_session() re-verifies the session's contents too.
 _GATE_TOKEN = object()
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# Any non-empty variable with one of these prefixes, or one of the exact names, refuses a local session (fail closed).
+_CLOUD_CREDENTIAL_PREFIXES = (
+    "ANTHROPIC_",
+    "OPENAI_",
+    "AZURE_OPENAI_",
+    "AWS_",
+    "GROQ_",
+    "MISTRAL_",
+    "XAI_",
+)
 _CLOUD_CREDENTIAL_VARS = frozenset({
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "OPENAI_ADMIN_KEY",
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
     "OPENROUTER_API_KEY",
+    "HF_TOKEN",
+    "HUGGING_FACE_HUB_TOKEN",
 })
 
 # PROVISIONAL Track B smoke-test template (NOT approved, NOT executed).
@@ -50,7 +60,7 @@ LOCAL_SMOKE_CANDIDATE: dict[str, Any] = {
     "engine": "llama.cpp",
     "engine_version": "OWNER_FILL_ENGINE_VERSION",
     "hf_repo": "unsloth/Qwen3-VL-8B-Instruct-GGUF",
-    "hf_revision": "OWNER_FILL_HF_REVISION",
+    "hf_revision": "OWNER_FILL_40_HEX_HF_COMMIT_SHA",
     "quantization": "Q4_K_M",
     "weights_sha256": "OWNER_FILL_64_HEX_GGUF_SHA256",
     "mmproj_sha256": "OWNER_FILL_64_HEX_MMPROJ_SHA256",
@@ -110,6 +120,7 @@ class LocalSession:
     transport: lt.LoopbackLocalTransport
     ledger: spend_ledger.SpendLedger
     probed_model: Mapping[str, Any] = field(default_factory=dict)
+    artifact_verification: Mapping[str, str] = field(default_factory=dict)
     _gate_token: object = field(default=None, repr=False, compare=False)
 
 
@@ -117,6 +128,15 @@ def _git_state() -> dict[str, Any]:
     commit = subprocess.check_output(["git", "-C", str(_REPOSITORY), "rev-parse", "HEAD"], text=True).strip()
     dirty = bool(subprocess.check_output(["git", "-C", str(_REPOSITORY), "status", "--porcelain"], text=True).strip())
     return {"commit": commit, "dirty": dirty}
+
+
+def ambient_cloud_credentials(environ: Mapping[str, str]) -> list[str]:
+    """Names of non-empty cloud-provider credential variables in ``environ`` (values are never returned)."""
+    return sorted(
+        k
+        for k in environ
+        if (k.startswith(_CLOUD_CREDENTIAL_PREFIXES) or k in _CLOUD_CREDENTIAL_VARS) and str(environ.get(k, "")).strip()
+    )
 
 
 def build_local_config(raw: Mapping[str, Any]) -> tuple[lp.LocalProvenance, model_gateway.GatewayConfig]:
@@ -178,6 +198,8 @@ def load_local_authorization(path: Path) -> LocalTrackBAuthorization:
         raise lt.LocalGateRefused(f"local authorization keyset must be {contract.V2.keyset!r}")
     if not _COMMIT_SHA_RE.fullmatch(auth.git_commit):
         raise lt.LocalGateRefused("local authorization git_commit must be a 40-hex lowercase SHA")
+    if not _COMMIT_SHA_RE.fullmatch(auth.hf_revision):
+        raise lt.LocalGateRefused("local authorization hf_revision must be a 40-hex lowercase Hugging Face commit SHA")
     return auth
 
 
@@ -213,17 +235,23 @@ def open_local_gate(
     state: Callable[[], Mapping[str, Any]] | None = None,
     free_gb_provider: Callable[[], float] | None = None,
     environ: Mapping[str, str] | None = None,
-    confirm: Callable[[LocalTrackBAuthorization], None] | None = None,
+    confirm: Callable[[LocalTrackBAuthorization], None],
+    weights_path: Path | None = None,
+    mmproj_path: Path | None = None,
 ) -> LocalSession:
+    """Every check that can refuse runs before ``confirm``; ``confirm`` runs before any loopback socket is opened.
+
+    ``confirm`` is mandatory (the CLI passes ``require_human``). When ``weights_path`` is given, the weight file (and
+    the mmproj file, required whenever the provenance pins ``mmproj_sha256``) are hashed and compared with the
+    authorization before confirmation; otherwise the digests are only declared, and the report says so.
+    """
     if lt.LOCAL_VLM_PERMITTED is not True:
         raise lt.LocalGateRefused(lt.DISABLED_MESSAGE)
+    if not callable(confirm):
+        raise lt.LocalGateRefused("open_local_gate requires an explicit human confirmation callable")
     env = os.environ if environ is None else environ
     lt.reject_ambient_proxies(env)
-    cloud_vars = sorted(
-        k
-        for k in env
-        if (k.startswith("ANTHROPIC_") or k in _CLOUD_CREDENTIAL_VARS) and str(env.get(k, "")).strip()
-    )
+    cloud_vars = ambient_cloud_credentials(env)
     if cloud_vars:
         raise lt.LocalGateRefused(f"refusing Track B local session while cloud credential vars are set: {cloud_vars!r}")
     auth = load_local_authorization(authorization_path)
@@ -234,9 +262,18 @@ def open_local_gate(
     if repo_state["dirty"] is not False or repo_state["commit"] != auth.git_commit:
         raise lt.LocalGateRefused("repository must be clean and at the exact authorized git_commit")
     lt.check_local_memory_budget(required_free_gb=float(auth.required_free_gb), free_gb_provider=free_gb_provider)
-    if confirm is not None:
-        # Human terminal confirmation runs BEFORE any loopback socket/HTTP probe executes.
-        confirm(auth)
+    if weights_path is not None:
+        try:
+            artifact_verification = lp.verify_declared_artifact_hashes(
+                prov, weights_path=Path(weights_path), mmproj_path=None if mmproj_path is None else Path(mmproj_path))
+        except (ValueError, OSError) as exc:
+            raise lt.LocalGateRefused(f"local model artifact verification failed: {exc}") from None
+    elif mmproj_path is not None:
+        raise lt.LocalGateRefused("mmproj_path was given without weights_path")
+    else:
+        artifact_verification = {"sha256_verification_scope": "declared_in_authorization_only"}
+    # Human terminal confirmation runs BEFORE any loopback socket/HTTP probe executes.
+    confirm(auth)
 
     transport = lt.LoopbackLocalTransport(
         lt.LocalAuthorization(
@@ -258,8 +295,34 @@ def open_local_gate(
         transport=transport,
         ledger=ledger,
         probed_model=dict(transport.last_probed_model or {}),
+        artifact_verification=dict(artifact_verification),
         _gate_token=_GATE_TOKEN,
     )
+
+
+def _reverify_session(session: LocalSession, ledger_path: Path) -> None:
+    """Re-derive everything the gate bound, so a ``dataclasses.replace`` copy cannot swap a part out."""
+    auth = session.authorization
+    if not isinstance(auth, LocalTrackBAuthorization):
+        raise lt.LocalGateRefused("LocalSession authorization is not a LocalTrackBAuthorization")
+    _, expected = build_local_config({f.name: getattr(auth, f.name) for f in fields(LocalTrackBAuthorization)})
+    if auth.config_sha256 != expected.sha256() or session.config.sha256() != auth.config_sha256:
+        raise lt.LocalGateRefused("LocalSession config does not match its authorization config_sha256")
+    adapter = session.adapter
+    if type(adapter) is not lp.OpenAICompatibleLocalAdapter or adapter.expected_model_id != auth.model_id \
+            or adapter.settings() != expected.adapter_settings:
+        raise lt.LocalGateRefused("LocalSession adapter is not pinned to the authorized model and provenance")
+    transport = session.transport
+    bound = getattr(transport, "authorization", None)
+    if type(transport) is not lt.LoopbackLocalTransport or not isinstance(bound, lt.LocalAuthorization) \
+            or transport.authorized_config_sha256 != auth.config_sha256 \
+            or (bound.config_sha256, bound.model_id, bound.host, bound.port, bound.max_model_calls, bound.keyset) \
+            != (auth.config_sha256, auth.model_id, auth.host, auth.port, auth.max_model_calls, auth.keyset):
+        raise lt.LocalGateRefused("LocalSession transport is not bound to its authorization")
+    ledger = session.ledger
+    if not isinstance(ledger, spend_ledger.SpendLedger) or ledger.mode != spend_ledger.MODE_LOCAL_ZERO \
+            or Path(ledger.path).resolve() != Path(ledger_path).resolve():
+        raise lt.LocalGateRefused("LocalSession ledger is not the local-zero ledger being audited")
 
 
 def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, player_label: str) -> dict[str, Any]:
@@ -268,6 +331,7 @@ def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, pl
         raise lt.LocalGateRefused(lt.DISABLED_MESSAGE)
     if getattr(session, "_gate_token", None) is not _GATE_TOKEN:
         raise lt.LocalGateRefused("LocalSession must be created via open_local_gate()")
+    _reverify_session(session, Path(ledger_path))
     config = session.config
     gateway = model_gateway.VisionGateway(
         config,
@@ -310,12 +374,14 @@ def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, pl
             "declared_weights_sha256": session.authorization.weights_sha256,
             "declared_mmproj_sha256": session.authorization.mmproj_sha256,
         },
-        "verified_loaded_identity": {
+        # What the loopback server itself reported; it proves nothing about the weight bytes it loaded.
+        "server_reported_identity": {
             "probe_endpoint": lt.MODELS_PATH,
             "probed_model_entry": dict(session.probed_model),
             "model_id_matched": session.authorization.model_id,
-            "sha256_verification_scope": "declared_in_authorization_only",
         },
+        "artifact_sha256_verification": dict(session.artifact_verification)
+        or {"sha256_verification_scope": "declared_in_authorization_only"},
         "audit": offline_demo.audit_session(Path(out), Path(ledger_path)),
     }
 
@@ -328,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--authorization", type=Path, required=True)
     run.add_argument("--ledger", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True, help="new, empty directory")
+    run.add_argument("--weights", type=Path, help="hash this weight file against weights_sha256 before confirmation")
+    run.add_argument("--mmproj", type=Path, help="hash this mmproj file against mmproj_sha256 (with --weights)")
     args = parser.parse_args(argv)
     if args.command == "template":
         print(json.dumps(template(), indent=2))
@@ -337,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
             authorization_path=args.authorization,
             ledger_path=args.ledger,
             confirm=require_human,
+            weights_path=args.weights,
+            mmproj_path=args.mmproj,
         )
         report = run_local_session(
             session,

@@ -38,6 +38,7 @@ from rewardbench.blindplay import contract, model_providers as providers, spend_
 LIVE_CALLS_PERMITTED = False
 
 GATEWAY_SCHEMA = "react.blindplay.gateway.v1"
+LOCAL_PROVIDER_ID = "local-openai"   # the only provider a LoopbackLocalTransport may serve (Track B)
 TOOL_RESULT_COUNTERS = ("episode", "episode_frame", "episode_frame_budget", "max_episodes", "frames_advanced",
                         "episode_ended", "session_over")
 OMITTED_IMAGE_NOTE = "[earlier screenshot omitted]"
@@ -165,7 +166,9 @@ class GatewayConfig:
 
     def __post_init__(self) -> None:
         session, cumulative = spend_ledger.usd(self.session_cap_usd), spend_ledger.usd(self.cumulative_cap_usd)
-        if self.pricing.is_zero:
+        # Only the segregated Track B loopback provider may run at $0 caps; every other provider (anthropic included)
+        # still needs positive caps even if someone writes zero prices into its configuration.
+        if self.provider_id == LOCAL_PROVIDER_ID and self.pricing.is_zero:
             if session < 0 or cumulative < 0 or session > cumulative:
                 raise ValueError("spend caps must be non-negative and the session cap must not exceed the cumulative cap")
         elif session <= 0 or cumulative <= 0 or session > cumulative:
@@ -242,26 +245,28 @@ class VisionGateway:
     def __init__(self, config: GatewayConfig, adapter: providers.ProviderAdapter, transport: providers.Transport,
                  ledger: spend_ledger.SpendLedger, *, session_id: str, sink: Callable[[dict[str, Any]], None] | None = None,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
-        is_offline = bool(getattr(transport, "is_offline", False))
-        is_local = bool(getattr(transport, "is_local", False))
-        if is_offline and is_local:
-            raise ValueError("a transport cannot be both offline and local-loopback")
-        if is_local:
-            from rewardbench.blindplay import local_transport
+        # Track B local loopback is recognised by its concrete class and provider id, never by a self-declared attribute.
+        from rewardbench.blindplay import local_transport
+        loopback = isinstance(transport, local_transport.LoopbackLocalTransport)
+        if loopback and config.provider_id != LOCAL_PROVIDER_ID:
+            raise LiveCallsDisabled("a loopback local transport may serve only the local-openai provider")
+        if loopback and config.provider_id == LOCAL_PROVIDER_ID:
+            if getattr(transport, "is_offline", False):
+                raise ValueError("a transport cannot be both offline and local-loopback")
             if not local_transport.LOCAL_VLM_PERMITTED:
                 raise LiveCallsDisabled("local VLM calls are disabled: only an offline transport may be used")
             if ledger.mode != spend_ledger.MODE_LOCAL_ZERO:
                 raise LiveCallsDisabled("a local transport must write to a local-zero ledger")
             if not config.pricing.is_zero or spend_ledger.usd(config.session_cap_usd) != 0 or spend_ledger.usd(config.cumulative_cap_usd) != 0:
                 raise LiveCallsDisabled("a local transport must use zero-cost pricing and zero spend caps")
-            if getattr(transport, "authorized_config_sha256", None) != config.sha256():
+            if transport.authorization.config_sha256 != config.sha256() or transport.authorized_config_sha256 != config.sha256():
                 raise LiveCallsDisabled("the local transport was not authorized for this exact configuration")
         else:
-            if not is_offline and not LIVE_CALLS_PERMITTED:
+            if not getattr(transport, "is_offline", False) and not LIVE_CALLS_PERMITTED:
                 raise LiveCallsDisabled("live model calls are disabled: only an offline transport may be used")
-            if is_offline and ledger.mode != spend_ledger.MODE_OFFLINE_MOCK:
+            if transport.is_offline and ledger.mode != spend_ledger.MODE_OFFLINE_MOCK:
                 raise LiveCallsDisabled("an offline transport must not write to a live ledger")
-            if not is_offline:
+            if not transport.is_offline:
                 if ledger.mode != spend_ledger.MODE_LIVE:
                     raise LiveCallsDisabled("a live transport must write to a live ledger")
                 if getattr(transport, "authorized_config_sha256", None) != config.sha256():
