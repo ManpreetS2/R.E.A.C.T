@@ -600,7 +600,7 @@ def test_local_session_cli_template_and_closed_gate(tmp_path, capsys):
 
         mp_ctx.setattr(loc_t.LoopbackLocalTransport, "probe_model_id", _fail_if_probed)
         mp_ctx.setattr(ls, "_git_state", lambda: {"commit": "e" * 40, "dirty": False})
-        mp_ctx.setattr(loc_t, "_macos_free_memory_gb", lambda: 16.0)
+        mp_ctx.setattr(loc_t, "check_local_memory_budget", lambda **kw: 16.0)
         mp_ctx.setattr(ls.sys, "stdin", type("_NonTTY", (), {"isatty": lambda s: False})())
         assert ls.main([
             "run",
