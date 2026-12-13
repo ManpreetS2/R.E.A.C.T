@@ -824,7 +824,8 @@ def test_l1_finish_reason_mapping_and_type_errors():
 @pytest.mark.parametrize("name", ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_ORG_ID", "AZURE_OPENAI_API_KEY",
                                   "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "HF_TOKEN",
                                   "HUGGING_FACE_HUB_TOKEN", "GROQ_API_KEY", "MISTRAL_API_KEY", "XAI_API_KEY",
-                                  "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"])
+                                  "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
+                                  "GOOGLE_APPLICATION_CREDENTIALS", "HUGGINGFACEHUB_API_TOKEN"])
 def test_l2_cloud_credentials_refuse_local_gate(tmp_path, monkeypatch, name):
     assert ls.ambient_cloud_credentials({name: "secret", "PATH": "/usr/bin"}) == [name]
     assert ls.ambient_cloud_credentials({name: "   "}) == []
@@ -900,3 +901,75 @@ def test_m4_run_local_session_reverifies_replaced_sessions(tmp_path, monkeypatch
     with pytest.raises(loc_t.LocalGateRefused, match="ledger"):
         ls.run_local_session(session, out=tmp_path / "out-ledger-path", ledger_path=tmp_path / "other.jsonl", player_label="x")
     assert not any((tmp_path / f"out-{part}").exists() for part in swaps)
+
+
+# --------------------------------------------------------------------------- OMEGA-C2 review findings (C2-1..C2-3)
+def test_c2_1_reverify_binds_artifact_verification_and_probed_model(tmp_path, monkeypatch):
+    weights, mmproj = tmp_path / "model.gguf", tmp_path / "mmproj.gguf"
+    weights.write_bytes(b"weights-bytes")
+    mmproj.write_bytes(b"mmproj-bytes")
+    w_sha, m_sha = hashlib.sha256(b"weights-bytes").hexdigest(), hashlib.sha256(b"mmproj-bytes").hexdigest()
+    auth_path = _auth_file(tmp_path, weights_sha256=w_sha, mmproj_sha256=m_sha)
+    declared = _open(tmp_path, monkeypatch, auth_path)
+    verified = _open(tmp_path, monkeypatch, auth_path, ledger_name="v.jsonl", weights_path=weights, mmproj_path=mmproj)
+    declared_ledger, verified_ledger = tmp_path / "gate.jsonl", tmp_path / "v.jsonl"
+    ls._reverify_session(declared, declared_ledger)   # both genuine sessions pass
+    ls._reverify_session(verified, verified_ledger)
+    scope_only = {"sha256_verification_scope": "verified_local_files"}
+    full_claim = {"sha256_verification_scope": "verified_local_files", "verified_weights_sha256": w_sha,
+                  "verified_mmproj_sha256": m_sha}
+    forgeries = {
+        # the reported forgery: a bare verified scope on a declared-only session
+        "scope-only": (declared, declared_ledger, {"artifact_verification": scope_only}),
+        # every digest consistent with the authorization, but the gate never hashed any file for this session
+        "full-claim": (declared, declared_ledger, {"artifact_verification": full_claim}),
+        "wrong-digest": (verified, verified_ledger, {"artifact_verification": dict(full_claim, verified_weights_sha256="0" * 64)}),
+        "no-mmproj": (verified, verified_ledger, {"artifact_verification": {k: v for k, v in full_claim.items()
+                                                                            if k != "verified_mmproj_sha256"}}),
+        "downgrade": (verified, verified_ledger, {"artifact_verification": {"sha256_verification_scope":
+                                                                           "declared_in_authorization_only"}}),
+        "empty-verification": (declared, declared_ledger, {"artifact_verification": {}}),
+        "other-model": (declared, declared_ledger, {"probed_model": {"id": "some-other-model", "object": "model"}}),
+        "empty-probe": (declared, declared_ledger, {"probed_model": {}}),
+        "extra-probe-field": (declared, declared_ledger, {"probed_model": {"id": MODEL_ID, "object": "model",
+                                                                          "owned_by": "forged"}}),
+    }
+    for name, (base, ledger_path, change) in forgeries.items():
+        forged = dataclasses.replace(base, **change)
+        assert forged._gate_token is base._gate_token
+        with pytest.raises(loc_t.LocalGateRefused, match="LocalSession (artifact_verification|probed_model)"):
+            ls.run_local_session(forged, out=tmp_path / f"out-{name}", ledger_path=ledger_path, player_label="x")
+        assert not (tmp_path / f"out-{name}").exists(), name
+
+
+def test_c2_2_mmproj_path_without_pinned_mmproj_is_refused(tmp_path, monkeypatch):
+    weights, mmproj = tmp_path / "model.safetensors", tmp_path / "mmproj.gguf"
+    weights.write_bytes(b"mlx-weights")
+    mmproj.write_bytes(b"unpinned-mmproj")
+    # A non-llama.cpp stack may leave mmproj_sha256 empty, so the provenance pins no mmproj digest.
+    auth_path = _auth_file(tmp_path, engine="mlx-vlm", quantization="4-bit", mmproj_sha256="",
+                           weights_sha256=hashlib.sha256(b"mlx-weights").hexdigest())
+    confirmed: list[str] = []
+    ok = _open(tmp_path, monkeypatch, auth_path, confirm=lambda a: confirmed.append(a.model_id), weights_path=weights)
+    assert ok.artifact_verification == {"sha256_verification_scope": "verified_local_files",
+                                        "verified_weights_sha256": hashlib.sha256(b"mlx-weights").hexdigest()}
+    ls._reverify_session(ok, tmp_path / "gate.jsonl")
+    assert len(confirmed) == 1
+    for kwargs in ({"weights_path": weights, "mmproj_path": mmproj}, {"mmproj_path": mmproj}):
+        with pytest.raises(loc_t.LocalGateRefused, match="does not pin mmproj_sha256"):
+            _open(tmp_path, monkeypatch, auth_path, confirm=lambda a: confirmed.append(a.model_id),
+                  ledger_name="x.jsonl", **kwargs)
+    assert len(confirmed) == 1   # refused before confirmation
+
+
+def test_c2_3_new_credential_names_refuse_without_leaking_values(tmp_path, monkeypatch):
+    env = {"GOOGLE_APPLICATION_CREDENTIALS": "/Users/someone/sa-key-7f3e.json",
+           "HUGGINGFACEHUB_API_TOKEN": "hf_leakcheck_9Q2Z", "PATH": "/usr/bin"}
+    assert ls.ambient_cloud_credentials(env) == ["GOOGLE_APPLICATION_CREDENTIALS", "HUGGINGFACEHUB_API_TOKEN"]
+    monkeypatch.setattr(loc_t, "LOCAL_VLM_PERMITTED", True)
+    with pytest.raises(loc_t.LocalGateRefused, match="cloud credential") as info:
+        ls.open_local_gate(authorization_path=_auth_file(tmp_path), ledger_path=tmp_path / "l.jsonl",
+                           environ=env, confirm=lambda a: None)
+    message = str(info.value)
+    assert "GOOGLE_APPLICATION_CREDENTIALS" in message and "HUGGINGFACEHUB_API_TOKEN" in message
+    assert "sa-key-7f3e" not in message and "hf_leakcheck_9Q2Z" not in message

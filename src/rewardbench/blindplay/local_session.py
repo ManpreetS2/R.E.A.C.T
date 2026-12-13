@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import weakref
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Mapping, TextIO
@@ -35,6 +36,12 @@ _REPOSITORY = Path(__file__).resolve().parents[3]
 # but any code running in this interpreter could read it, so run_local_session() re-verifies the session's contents too.
 _GATE_TOKEN = object()
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# What open_local_gate() itself recorded for each transport it bound: (artifact_verification, probed_model). Keyed on the
+# transport object, so a ``dataclasses.replace`` copy that keeps the transport cannot swap in a different claim.
+_GATE_RECORDS: "weakref.WeakKeyDictionary[lt.LoopbackLocalTransport, tuple[dict[str, str], dict[str, Any]]]" = (
+    weakref.WeakKeyDictionary()
+)
+_DECLARED_ONLY = {"sha256_verification_scope": "declared_in_authorization_only"}
 # Any non-empty variable with one of these prefixes, or one of the exact names, refuses a local session (fail closed).
 _CLOUD_CREDENTIAL_PREFIXES = (
     "ANTHROPIC_",
@@ -51,6 +58,8 @@ _CLOUD_CREDENTIAL_VARS = frozenset({
     "OPENROUTER_API_KEY",
     "HF_TOKEN",
     "HUGGING_FACE_HUB_TOKEN",
+    "HUGGINGFACEHUB_API_TOKEN",
+    "GOOGLE_APPLICATION_CREDENTIALS",
 })
 
 # PROVISIONAL Track B smoke-test template (NOT approved, NOT executed).
@@ -262,6 +271,9 @@ def open_local_gate(
     if repo_state["dirty"] is not False or repo_state["commit"] != auth.git_commit:
         raise lt.LocalGateRefused("repository must be clean and at the exact authorized git_commit")
     lt.check_local_memory_budget(required_free_gb=float(auth.required_free_gb), free_gb_provider=free_gb_provider)
+    if mmproj_path is not None and prov.mmproj_sha256 is None:
+        # Never hash-and-ignore a file the authorization does not pin: the operator meant it to be checked.
+        raise lt.LocalGateRefused("mmproj_path was given but the authorization does not pin mmproj_sha256")
     if weights_path is not None:
         try:
             artifact_verification = lp.verify_declared_artifact_hashes(
@@ -271,7 +283,7 @@ def open_local_gate(
     elif mmproj_path is not None:
         raise lt.LocalGateRefused("mmproj_path was given without weights_path")
     else:
-        artifact_verification = {"sha256_verification_scope": "declared_in_authorization_only"}
+        artifact_verification = dict(_DECLARED_ONLY)
     # Human terminal confirmation runs BEFORE any loopback socket/HTTP probe executes.
     confirm(auth)
 
@@ -288,13 +300,15 @@ def open_local_gate(
     )
     transport.probe_model_id()
     ledger = spend_ledger.SpendLedger(ledger_path, mode=spend_ledger.MODE_LOCAL_ZERO)
+    probed_model = dict(transport.last_probed_model or {})
+    _GATE_RECORDS[transport] = (dict(artifact_verification), dict(probed_model))
     return LocalSession(
         authorization=auth,
         config=config,
         adapter=lp.OpenAICompatibleLocalAdapter(prov, expected_model_id=auth.model_id),
         transport=transport,
         ledger=ledger,
-        probed_model=dict(transport.last_probed_model or {}),
+        probed_model=probed_model,
         artifact_verification=dict(artifact_verification),
         _gate_token=_GATE_TOKEN,
     )
@@ -305,7 +319,7 @@ def _reverify_session(session: LocalSession, ledger_path: Path) -> None:
     auth = session.authorization
     if not isinstance(auth, LocalTrackBAuthorization):
         raise lt.LocalGateRefused("LocalSession authorization is not a LocalTrackBAuthorization")
-    _, expected = build_local_config({f.name: getattr(auth, f.name) for f in fields(LocalTrackBAuthorization)})
+    prov, expected = build_local_config({f.name: getattr(auth, f.name) for f in fields(LocalTrackBAuthorization)})
     if auth.config_sha256 != expected.sha256() or session.config.sha256() != auth.config_sha256:
         raise lt.LocalGateRefused("LocalSession config does not match its authorization config_sha256")
     adapter = session.adapter
@@ -323,6 +337,18 @@ def _reverify_session(session: LocalSession, ledger_path: Path) -> None:
     if not isinstance(ledger, spend_ledger.SpendLedger) or ledger.mode != spend_ledger.MODE_LOCAL_ZERO \
             or Path(ledger.path).resolve() != Path(ledger_path).resolve():
         raise lt.LocalGateRefused("LocalSession ledger is not the local-zero ledger being audited")
+    probed = session.probed_model
+    if not isinstance(probed, Mapping) or probed.get("id") != auth.model_id \
+            or dict(probed) != dict(transport.last_probed_model or {}):
+        raise lt.LocalGateRefused("LocalSession probed_model is not the authorized model entry the gate probed")
+    verification = session.artifact_verification
+    verified = {"sha256_verification_scope": "verified_local_files", "verified_weights_sha256": auth.weights_sha256}
+    if prov.mmproj_sha256 is not None:
+        verified["verified_mmproj_sha256"] = prov.mmproj_sha256
+    if not isinstance(verification, Mapping) or dict(verification) not in (_DECLARED_ONLY, verified):
+        raise lt.LocalGateRefused("LocalSession artifact_verification does not match its authorization digests")
+    if _GATE_RECORDS.get(transport) != (dict(verification), dict(probed)):
+        raise lt.LocalGateRefused("LocalSession artifact_verification/probed_model were not recorded by open_local_gate()")
 
 
 def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, player_label: str) -> dict[str, Any]:
@@ -380,8 +406,7 @@ def run_local_session(session: LocalSession, *, out: Path, ledger_path: Path, pl
             "probed_model_entry": dict(session.probed_model),
             "model_id_matched": session.authorization.model_id,
         },
-        "artifact_sha256_verification": dict(session.artifact_verification)
-        or {"sha256_verification_scope": "declared_in_authorization_only"},
+        "artifact_sha256_verification": dict(session.artifact_verification),
         "audit": offline_demo.audit_session(Path(out), Path(ledger_path)),
     }
 
