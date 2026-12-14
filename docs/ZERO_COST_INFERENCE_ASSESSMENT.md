@@ -82,6 +82,8 @@ Colab's free tier can host offline checks, data analysis and, later, open-weight
 | Reports from logs of your own offline runs (`python -m rewardbench.analysis report`) | Runnable; CPU runtime. The completed v3 pilot is not re-run or re-analysed (`PROJECT.md` §0.3) |
 | Open-weight GPU inference inside the experiment loop | **Not possible yet:** `rewardbench.run` offers only the scripted mock and hosted paid APIs. A reviewed, loopback-only, zero-cost local provider is needed first |
 | Blind-visual play (`rewardbench.blindplay`) | **Not on Colab:** its OS isolation requires Windows or macOS |
+| Classical RL baseline training (for example PPO on LunarLander) | **Not run:** this repository records no training run, and the project declares no training library as a dependency. `notebooks/react_colab_classical_rl.ipynb` is an optional scaffold that defaults to a dry run (`RUN_TRAINING = False`); a dated owner-approved protocol is still required before any training run ([rules](#classical-rl-baseline-training)) |
+| Apple M4 versus Colab speed and memory | Test-suite, simulator and mock-pipeline timing: allowed. Comparing model inference: **not possible yet** ([rules](#comparing-the-apple-m4-with-colab)) |
 
 ### Offline check (notebook cells)
 
@@ -110,7 +112,7 @@ From the [Colab FAQ](https://research.google.com/colaboratory/faq.html), read 20
 ### Rules
 
 - **$0 only:** no Colab Pro, no compute units, no billing account, no paid API keys in notebooks or Colab secrets.
-- **No live model experiment** without a written, dated owner approval in `PROJECT.md` naming the model, the seeds, the call budget and the commit.
+- **No model experiment, hosted or open-weight,** without a written, dated owner approval in `PROJECT.md` naming the model, the seeds, the call budget and the commit.
 - Stay within Colab's free-tier terms: no SSH or remote desktop, no remote proxies or tunnels, no driving the VM mainly through a web UI. A model server must listen on `127.0.0.1` inside the VM and be called from notebook cells.
 
 ### Reproducibility constraints
@@ -129,3 +131,38 @@ Rules for comparisons:
 - Do not expect bit-identical model output across GPUs, drivers or engine versions, and do not pool results from different GPU types without reporting it.
 - Keep Colab results separate from hosted-API pilots and from macOS or Windows runs.
 - Download `runs/` and `reports/` (or copy them to Drive) before the session ends, and keep their SHA-256 hashes.
+
+### Classical RL baseline training
+
+`PROJECT.md` §1.3 keeps PPO on LunarLander as a classical RL baseline. §1.2 rules out LLM fine-tuning and PPO weight updates for GPT, Gemini, Claude or Grok, and this section does not change that.
+
+- Only a small non-language-model policy is trained. Never fine-tune a language model under evaluation, and never report RL training as in-context adaptation.
+- Before any training run, a dated owner-approved protocol in (or linked from) `PROJECT.md` must name the environment and version, algorithm, training library and version, seeds, step budget, checkpoint schedule and commit.
+- Train on development seeds only. Reserved held-out seeds need separate explicit approval.
+- Sessions can end without warning: save the policy weights, optimizer state and random-generator states periodically, and record every resume. A resumed run is not the same as an uninterrupted one.
+
+### Comparing the Apple M4 with Colab
+
+What can be compared today is the **offline baseline**: wall-clock time of the scripted-mock pipeline and of the report build. It calls no model and uses no GPU, so it says nothing about GPU or inference speed. A model comparison waits for a reviewed, loopback-only, zero-cost open-weight provider and the owner approval above; both platforms must then use the same model revision, weight SHA-256, quantization and sampling settings.
+
+- Use Python 3.11 or newer on both; on the M4, check `python3 --version` and call `python3.11` or newer explicitly.
+- Use the same full commit SHA, clean checkout, config file and seed on both.
+- Write each run to a new output directory. Never delete or reuse one, and never report a timing loaded from a checkpoint as a new measurement.
+- Record the chip or GPU name, RAM, VRAM, peak memory, Python and package versions, and `cost_usd: 0` with `live_gate: false`. A record with any other value for those two is not part of this comparison.
+- Report every run, not the fastest one. Show the platforms side by side and never pool them.
+
+**Checkpoint SQLite files with the backup API.** `rewardbench` opens its database in WAL mode, so copying only the `.sqlite` file can lose committed rows.
+
+```python
+import sqlite3
+from pathlib import Path
+
+assert Path(run_db).is_file()  # connect() would silently create an empty one
+source, copy = sqlite3.connect(run_db), sqlite3.connect(checkpoint_db)
+source.backup(copy)
+assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+copy.close()
+source.close()
+```
+
+Take the SHA-256 of the copy after closing it, and check that hash again before restoring.
