@@ -67,3 +67,65 @@
 1. **`llama.cpp` (`llama-server --jinja -m ... --mmproj ...`)** — **Most reproducible for benchmark hygiene:** Explicit `sha256` verification of both GGUF weights and `mmproj`, explicit `--ctx-size`, explicit sampling (`temperature=0`, `seed`), strict single-in-flight control, and cleanest native Jinja OpenAI tool-call integration (`tool_calls` IDs + usage fields). Slightly slower token generation than MLX (~18–23 tok/s estimated on 8B Q4_K_M) and heavier vision prefill latency.
 2. **`mlx-vlm` / `mlx-openai-server`** — **Fastest Apple Silicon throughput (~15–30% faster decode, lower buffer duplication):** Compelling for speed on base M4 120 GB/s, **but** OpenAI `tool_calls` ID compliance, multi-image message formatting, and reproducible weight/tokenizer pinning must be validated empirically before relying on it for unattended sessions.
 3. **`Ollama` (`ollama.com/library/qwen3-vl`)** — **Easiest setup, weakest strict reproducibility control:** Manages GGML blobs and chat templates behind daemon defaults, making explicit digest pinning, sampling invariance, and prompt-token usage reporting harder to freeze strictly across updates.
+
+---
+
+## 5. Google Colab Free (not yet used by this project)
+
+Colab's free tier can host offline checks, data analysis and, later, open-weight inference at $0. Nothing in this section has been run on Colab yet, and it authorizes no experiment.
+
+### What it is for
+
+| Use | Status |
+| --- | --- |
+| Offline tests, scripted-mock runs, replay and report checks | Runnable with the commands below; CPU runtime is enough |
+| Reports from logs of your own offline runs (`python -m rewardbench.analysis report`) | Runnable; CPU runtime. The completed v3 pilot is not re-run or re-analysed (`PROJECT.md` §0.3) |
+| Open-weight GPU inference inside the experiment loop | **Not possible yet:** `rewardbench.run` offers only the scripted mock and hosted paid APIs. A reviewed, loopback-only, zero-cost local provider is needed first |
+| Blind-visual play (`rewardbench.blindplay`) | **Not on Colab:** its OS isolation requires Windows or macOS |
+
+### Offline check (notebook cells)
+
+```bash
+!git clone https://github.com/ManpreetS2/R.E.A.C.T.git
+%cd R.E.A.C.T
+!git checkout <commit-sha>
+!python --version    # 3.11 or newer
+!node --version      # required by ApolloLander
+!pip install -e ".[dev,analysis,environments]"
+!python -m pytest tests -q
+!python examples/verify_offline_v1.py --out runs/colab-offline-verification
+```
+
+Tests that need Windows or macOS isolation are expected to skip. A scripted-mock result shows the pipeline works; it says nothing about a language model.
+
+### Resource limits
+
+From the [Colab FAQ](https://research.google.com/colaboratory/faq.html), read 2026-12-13. Recheck it before each use.
+
+- Free runtimes last **at most 12 hours**, and can end sooner. Idle runtimes are shut down.
+- GPUs are **not guaranteed**; free access is heavily restricted and the models offered change.
+- Colab does not publish its usage limits, and they vary over time.
+- The VM and its disk are temporary.
+
+### Rules
+
+- **$0 only:** no Colab Pro, no compute units, no billing account, no paid API keys in notebooks or Colab secrets.
+- **No live model experiment** without a written, dated owner approval in `PROJECT.md` naming the model, the seeds, the call budget and the commit.
+- Stay within Colab's free-tier terms: no SSH or remote desktop, no remote proxies or tunnels, no driving the VM mainly through a web UI. A model server must listen on `127.0.0.1` inside the VM and be called from notebook cells.
+
+### Reproducibility constraints
+
+A Colab run counts as evidence only if it records:
+
+1. repository commit and config file hash;
+2. model repository, revision SHA, weight file SHA-256 and quantization;
+3. inference engine and version, sampling settings and seeds;
+4. GPU name and driver (`!nvidia-smi`), Python and package versions (`!pip freeze`);
+5. wall-clock time, calls, tokens, errors and any interrupted or restarted session.
+
+Rules for comparisons:
+
+- Run both arms of a paired comparison in the same session on the same GPU. If the session dies, mark the pair incomplete; do not splice in a later run.
+- Do not expect bit-identical model output across GPUs, drivers or engine versions, and do not pool results from different GPU types without reporting it.
+- Keep Colab results separate from hosted-API pilots and from macOS or Windows runs.
+- Download `runs/` and `reports/` (or copy them to Drive) before the session ends, and keep their SHA-256 hashes.
