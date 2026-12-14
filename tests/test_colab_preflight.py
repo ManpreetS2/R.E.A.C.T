@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import sqlite3
+import subprocess
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "colab_preflight.py"
+SPEC = importlib.util.spec_from_file_location("colab_preflight", SCRIPT)
+assert SPEC and SPEC.loader
+cp = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(cp)
+
+
+def _record(label: str, *, pipeline: float = 10.0, report: float = 3.0, rss: float = 12.0,
+            tokens: float | None = None, latency: float | None = None) -> dict:
+    model = None
+    if tokens is not None or latency is not None:
+        model = {
+            "hf_repo": "org/model",
+            "hf_revision": "a" * 40,
+            "weights_sha256": "b" * 64,
+            "quantization": "Q4",
+        }
+    return {
+        "run_id": label,
+        "platform": {"label": label},
+        "git": {"commit": "c" * 40, "dirty": False},
+        "config": {"sha256": "e" * 64},
+        "seeds": {"seed": 0},
+        "model": model,
+        "timing": {"mock_pipeline_ms": pipeline, "report_build_ms": report},
+        "memory": {"peak_child_rss_mb": rss},
+        "throughput": {"tokens_per_s": tokens, "warm_latency_ms_p50": latency},
+        "outcome": {"cost_usd": 0, "live_gate": False},
+    }
+
+
+def test_collect_preflight_reports_platform_extras_and_closed_gates() -> None:
+    report = cp.collect_preflight(
+        environ={},
+        python_version=(3, 12, 1),
+        hardware={"environment": "colab-free", "accelerator": "T4"},
+        installed={
+            "pytest": "9.0", "numpy": "2.0", "scipy": "1.14", "matplotlib": "3.9",
+            "gymnasium": "1.0", "imageio": "2.0", "imageio-ffmpeg": "0.5",
+        },
+        gates={"safe": True, "status": "closed", "live_calls_permitted": False, "local_vlm_permitted": False},
+    )
+    assert report["ready_for_mock_benchmark"] is True
+    assert report["hardware"]["accelerator"] == "T4"
+    assert report["installed_extras"]["blindplay"]["playwright"] is None
+    assert report["local_inference_authorized"] is False
+    assert report["safety"]["inference_started"] is False
+
+
+def test_hardware_report_identifies_m4_arm64(monkeypatch) -> None:
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        output = "Apple M4 Pro" if args[-1] == "machdep.cpu.brand_string" else str(24 * 1024**3)
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    hardware = cp._hardware_report(environ={}, system="Darwin", machine="arm64", run=run)
+    assert hardware["environment"] == "m4"
+    assert hardware["accelerator"] == "Apple M4 Pro"
+    assert hardware["ram_total_mb"] == 24576.0
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(("name", "expected"), [("Tesla T4", "T4"), ("NVIDIA L4", "L4")])
+def test_hardware_report_identifies_colab_gpu(name, expected, tmp_path: Path) -> None:
+    def run(args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, f"{name}, 555.1, 16384\n", "")
+
+    hardware = cp._hardware_report(
+        environ={"COLAB_RELEASE_TAG": "release"}, system="Linux", machine="x86_64",
+        which=lambda binary: "/usr/bin/nvidia-smi" if binary == "nvidia-smi" else None,
+        run=run, content_dir=tmp_path,
+    )
+    assert hardware["environment"] == "colab-free"
+    assert hardware["accelerator"] == expected
+    assert hardware["gpu_name"] == name
+    assert hardware["vram_total_mb"] == 16384.0
+
+
+def test_hardware_report_reports_colab_cpu_without_nvidia_smi(tmp_path: Path) -> None:
+    hardware = cp._hardware_report(
+        environ={"COLAB_GPU": "0"}, system="Linux", machine="x86_64",
+        which=lambda _binary: None, content_dir=tmp_path,
+    )
+    assert hardware["environment"] == "colab-free"
+    assert hardware["accelerator"] == "CPU"
+    assert hardware["gpu_name"] is None
+
+
+@pytest.mark.parametrize(
+    ("environ", "python_version", "gates", "expected"),
+    [
+        ({"OPENAI_API_KEY": "set"}, (3, 12, 0), {"safe": True}, "no_paid_api_keys"),
+        ({"HTTPS_PROXY": "http://proxy"}, (3, 12, 0), {"safe": True}, "no_ambient_proxy"),
+        ({}, (3, 10, 9), {"safe": True}, "python_at_least_3_11"),
+        ({}, (3, 12, 0), {"safe": False}, "model_gates_closed"),
+    ],
+)
+def test_collect_preflight_fails_closed(environ, python_version, gates, expected) -> None:
+    report = cp.collect_preflight(
+        environ=environ,
+        python_version=python_version,
+        hardware={"environment": "colab-free", "accelerator": "CPU"},
+        installed={name: "1" for values in cp.EXTRA_DISTRIBUTIONS.values() for name in values},
+        gates=gates,
+    )
+    assert report["checks"][expected] is False
+    assert report["ready_for_mock_benchmark"] is False
+
+
+def test_checkpoint_sqlite_uses_backup_and_verifies_sha256(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite"
+    checkpoint = tmp_path / "checkpoints" / "copy.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE samples (value TEXT NOT NULL)")
+        db.execute("INSERT INTO samples VALUES ('committed in WAL')")
+        db.commit()
+    result = cp.checkpoint_sqlite(source, checkpoint)
+    assert result["backup_method"] == "sqlite3.Connection.backup"
+    assert result["verified"] is True
+    assert cp.verify_checkpoint(checkpoint, result["sha256"]) is True
+    with closing(sqlite3.connect(checkpoint)) as db:
+        assert db.execute("SELECT value FROM samples").fetchone()[0] == "committed in WAL"
+    with pytest.raises(FileExistsError):
+        cp.checkpoint_sqlite(source, checkpoint)
+
+
+def test_checkpoint_sqlite_removes_partial_destination_on_failure(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.sqlite"
+    checkpoint = tmp_path / "partial.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE samples (value TEXT)")
+        db.commit()
+
+    def fail_hash(_path: Path) -> str:
+        raise OSError("simulated post-backup verification failure")
+
+    monkeypatch.setattr(cp, "_sha256_file", fail_hash)
+    with pytest.raises(OSError, match="simulated post-backup"):
+        cp.checkpoint_sqlite(source, checkpoint)
+    assert not checkpoint.exists()
+
+
+def test_verify_checkpoint_rejects_wrong_hash_and_invalid_format(tmp_path: Path) -> None:
+    db_path = tmp_path / "valid.sqlite"
+    with closing(sqlite3.connect(db_path)) as db:
+        db.execute("CREATE TABLE sample (value INTEGER)")
+        db.commit()
+    with pytest.raises(ValueError, match="lowercase 64-character"):
+        cp.verify_checkpoint(db_path, "not-a-hash")
+    assert cp.verify_checkpoint(db_path, "0" * 64) is False
+
+
+def test_compare_runs_formats_pipeline_metrics_and_keeps_inference_unavailable() -> None:
+    comparison = cp.compare_runs(
+        _record("m4", pipeline=100, report=20, rss=200),
+        _record("colab", pipeline=80, report=25, rss=160),
+    )
+    assert comparison["metrics"]["mock_pipeline_ms"]["colab_minus_m4"] == -20
+    assert comparison["metrics"]["report_build_ms"]["percent_change_from_m4"] == 25
+    assert comparison["metrics"]["tokens_per_s"]["status"] == "unavailable_or_model_mismatch"
+    assert comparison["model_identity_match"] is None
+    assert "not model performance" in comparison["interpretation"]
+
+
+def test_compare_runs_adds_local_inference_only_for_matching_model_identity() -> None:
+    comparison = cp.compare_runs(
+        _record("m4", tokens=10, latency=900),
+        _record("colab", tokens=25, latency=400),
+    )
+    assert comparison["model_identity_match"] is True
+    assert comparison["metrics"]["tokens_per_s"]["colab_minus_m4"] == 15
+    assert comparison["metrics"]["warm_latency_ms_p50"]["colab_minus_m4"] == -500
+    changed = _record("colab", tokens=25, latency=400)
+    changed["model"]["weights_sha256"] = "d" * 64
+    mismatch = cp.compare_runs(_record("m4", tokens=10, latency=900), changed)
+    assert mismatch["model_identity_match"] is False
+    assert mismatch["metrics"]["tokens_per_s"]["colab_minus_m4"] is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("cost_usd", 0.01), ("live_gate", True), ("cost_usd", "not-a-number")],
+)
+def test_compare_runs_refuses_nonzero_cost_or_open_gate(field, value) -> None:
+    m4 = _record("m4")
+    m4["outcome"][field] = value
+    with pytest.raises(ValueError):
+        cp.compare_runs(m4, _record("colab"))
+
+
+def test_compare_runs_accepts_json_file_paths(tmp_path: Path) -> None:
+    m4_path = tmp_path / "m4.json"
+    colab_path = tmp_path / "colab.json"
+    m4_path.write_text(json.dumps(_record("m4")), encoding="utf-8")
+    colab_path.write_text(json.dumps(_record("colab")), encoding="utf-8")
+    assert cp.compare_runs(m4_path, colab_path)["cost_usd"] == 0
+
+
+@pytest.mark.parametrize(
+    ("group", "field", "value"),
+    [("git", "commit", "d" * 40), ("config", "sha256", "f" * 64), ("seeds", "seed", 1)],
+)
+def test_compare_runs_refuses_unpaired_baselines(group, field, value) -> None:
+    m4 = _record("m4")
+    colab = _record("colab")
+    colab[group][field] = value
+    with pytest.raises(ValueError, match="same clean commit"):
+        cp.compare_runs(m4, colab)
+
+
+@pytest.mark.parametrize(
+    "marker_location",
+    [
+        lambda record: record.update(run_id="pilot-STUDY-V3-m4"),
+        lambda record: record.update(study="study-v3"),
+        lambda record: record.update(protocol="study-v3 protocol"),
+        lambda record: record["config"].update(name="Study-V3 config"),
+        lambda record: record.update(checkpoint={"source": "study-v3"}),
+        lambda record: record.update(metadata={"nested": ["prior STUDY-v3 pilot"]}),
+    ],
+)
+def test_compare_runs_refuses_study_v3_markers_anywhere(marker_location) -> None:
+    m4 = _record("m4")
+    marker_location(m4)
+    with pytest.raises(ValueError, match="study-v3 records are excluded"):
+        cp.compare_runs(m4, _record("colab"))
