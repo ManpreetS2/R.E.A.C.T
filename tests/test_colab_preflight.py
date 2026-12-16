@@ -134,8 +134,78 @@ def test_checkpoint_sqlite_uses_backup_and_verifies_sha256(tmp_path: Path) -> No
     assert cp.verify_checkpoint(checkpoint, result["sha256"]) is True
     with closing(sqlite3.connect(checkpoint)) as db:
         assert db.execute("SELECT value FROM samples").fetchone()[0] == "committed in WAL"
+    assert not Path(str(source) + "-wal").exists() or Path(str(source) + "-wal").stat().st_size == 0
     with pytest.raises(FileExistsError):
         cp.checkpoint_sqlite(source, checkpoint)
+
+
+def test_checkpoint_sqlite_leaves_wal_source_bytes_unchanged_and_opens_read_only(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.sqlite"
+    checkpoint = tmp_path / "copy.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("CREATE TABLE samples (value TEXT NOT NULL)")
+        db.execute("INSERT INTO samples VALUES ('wal-only row')")
+        db.commit()
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
+    opened = []
+    original_connect = sqlite3.connect
+
+    def tracking_connect(database, *args, **kwargs):
+        opened.append((str(database), kwargs.copy()))
+        return original_connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(cp.sqlite3, "connect", tracking_connect)
+    result = cp.checkpoint_sqlite(source, checkpoint)
+    assert cp.verify_checkpoint(checkpoint, result["sha256"])
+    source_opens = [(uri, options) for uri, options in opened if "source.sqlite" in uri]
+    assert source_opens and all(options.get("uri") is True for _uri, options in source_opens)
+    assert all("mode=ro" in uri for uri, _options in source_opens)
+    after = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
+    # SQLite can create/change sidecars while servicing a read-only WAL connection.
+    assert before["source.sqlite"] == after["source.sqlite"]
+    assert before.get("source.sqlite-wal", b"") in (after.get("source.sqlite-wal", b""), b"")
+    assert "source.sqlite-shm" in after
+    with closing(original_connect(checkpoint)) as db:
+        assert db.execute("SELECT value FROM samples").fetchone()[0] == "wal-only row"
+
+
+def test_checkpoint_sqlite_reports_sidecar_limitations(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE samples (value TEXT)")
+        db.commit()
+    result = cp.checkpoint_sqlite(source, tmp_path / "copy.sqlite")
+    assert result["source_access"] == "read_only"
+    assert "sidecar" in result["wal_note"].lower()
+
+
+def test_run_receipt_records_subprocess_failure_without_secrets_or_overwrite(tmp_path: Path, monkeypatch) -> None:
+    runner_path = Path(__file__).resolve().parents[1] / "notebooks" / "run_m4_mock_benchmark.py"
+    runner_spec = importlib.util.spec_from_file_location("mock_benchmark", runner_path)
+    assert runner_spec and runner_spec.loader
+    runner = importlib.util.module_from_spec(runner_spec)
+    runner_spec.loader.exec_module(runner)
+    monkeypatch.setattr(runner, "PAID_ENV_VARS", ())
+    monkeypatch.setattr(runner, "PROXY_ENV_VARS", ())
+    monkeypatch.setattr(runner, "_detect_platform", lambda label: {"label": label, "ram_total_mb": 0, "vram_total_mb": None})
+    monkeypatch.setattr(runner.subprocess, "check_output", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(runner.sys, "platform", "linux")
+    monkeypatch.setattr(runner, "__file__", str(runner_path))
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
+        subprocess.CalledProcessError(17, ["mock-command"], stderr="ANTHROPIC_API_KEY=must-not-appear")
+    ))
+    work = tmp_path / "work"
+    output = tmp_path / "receipt.json"
+    rc = runner.main(["--work-dir", str(work), "--out", str(output)])
+    assert rc == 17
+    receipt = json.loads(output.read_text(encoding="utf-8"))
+    assert receipt["outcome"]["status"] == "FAILED"
+    assert receipt["outcome"]["failed_stage"] == "mock_pipeline"
+    assert "ANTHROPIC_API_KEY" not in output.read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="overwrite"):
+        runner.main(["--work-dir", str(tmp_path / "other"), "--out", str(output)])
 
 
 def test_checkpoint_sqlite_removes_partial_destination_on_failure(tmp_path: Path, monkeypatch) -> None:

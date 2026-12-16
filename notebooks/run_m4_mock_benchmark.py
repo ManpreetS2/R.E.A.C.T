@@ -20,6 +20,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -47,7 +48,8 @@ def _sha256(path: Path) -> str:
 
 def _sqlite_backup(src: Path, dst: Path) -> None:
     """WAL-safe SQLite snapshot using ``sqlite3.Connection.backup``."""
-    with sqlite3.connect(src) as src_conn:
+    src_uri = f"{src.resolve().as_uri()}?mode=ro"
+    with sqlite3.connect(src_uri, uri=True) as src_conn:
         integrity = src_conn.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
             raise RuntimeError(f"SQLite integrity check failed: {integrity}")
@@ -180,61 +182,139 @@ def main(argv: list[str] | None = None) -> int:
     run_id = f"{args.platform_label}-{stamp}"
     db_path = work_dir / f"{run_id}.sqlite"
 
+    stages = ["mock_pipeline", "report_build"]
+    if args.with_verify_v1:
+        stages.append("verify_offline_v1")
+    stages.extend(["checkpoint", "restore_verification"])
+    receipt: dict[str, object] = {
+        "schema_version": "react.colab_m4_benchmark.v1",
+        "run_id": run_id,
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "platform": platform_info,
+        "packages": _installed_packages(),
+        "git": {"commit": git_commit, "dirty": git_dirty},
+        "config": {"path": args.config, "sha256": _sha256(config_path)},
+        "model": None,
+        "sampling": None,
+        "seeds": {"seed": args.seed},
+        "timing": {"mock_pipeline_ms": None, "report_build_ms": None, "total_wall_ms": None,
+                   "verify_offline_v1_ms": None},
+        "throughput": {"warm_latency_ms_p50": None, "tokens_per_s": None},
+        "memory": {"ram_total_mb": platform_info["ram_total_mb"], "vram_total_mb": platform_info["vram_total_mb"],
+                   "peak_child_rss_mb": None},
+        "checkpoint": None,
+        "outcome": {"status": "INCOMPLETE", "cost_usd": 0, "live_gate": False,
+                    "stage": "starting", "completed_stages": [], "remaining_stages": stages.copy(),
+                    "hard_kill_note": "A forced process/VM/kernel termination may prevent this receipt from being written or finalized."},
+    }
+
+    def write_receipt() -> None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        with json_out.open("x", encoding="utf-8") as stream:
+            json.dump(receipt, stream, indent=2)
+            stream.write("\n")
+
+    def finish_stage(stage: str) -> None:
+        outcome = receipt["outcome"]
+        assert isinstance(outcome, dict)
+        outcome["completed_stages"].append(stage)
+        outcome["remaining_stages"] = stages[len(outcome["completed_stages"]):]
+        outcome["stage"] = outcome["remaining_stages"][0] if outcome["remaining_stages"] else "complete"
+        # Initial exclusive create prevents overwrite; subsequent updates use the owned receipt.
+        if not json_out.exists():
+            write_receipt()
+        else:
+            json_out.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+
+    def failed(stage: str, error: BaseException) -> int:
+        outcome = receipt["outcome"]
+        assert isinstance(outcome, dict)
+        outcome.update({"status": "FAILED", "stage": stage, "failed_stage": stage,
+                        "error_type": type(error).__name__, "error": str(error)[:500]})
+        if not json_out.exists():
+            write_receipt()
+        else:
+            json_out.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        return error.returncode if isinstance(error, subprocess.CalledProcessError) else 1
+
+    # Persist before the first subprocess so ordinary interruption leaves an honest incomplete receipt.
+    write_receipt()
+
     t_pipe0 = time.perf_counter()
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "rewardbench.run",
-            "--config",
-            str(config_path),
-            "--mode",
-            "mock",
-            "--database",
-            str(db_path),
-        ],
-        cwd=repo_root,
-        check=True,
-    )
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "rewardbench.run",
+                "--config",
+                str(config_path),
+                "--mode",
+                "mock",
+                "--database",
+                str(db_path),
+            ],
+            cwd=repo_root,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return failed("mock_pipeline", error)
     mock_pipeline_ms = round((time.perf_counter() - t_pipe0) * 1000.0, 2)
+    receipt["timing"]["mock_pipeline_ms"] = mock_pipeline_ms
+    finish_stage("mock_pipeline")
 
     t_rep0 = time.perf_counter()
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "rewardbench.analysis",
-            "report",
-            "--logs",
-            str(db_path),
-            "--out",
-            str(report_dir),
-        ],
-        cwd=repo_root,
-        check=True,
-    )
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "rewardbench.analysis",
+                "report",
+                "--logs",
+                str(db_path),
+                "--out",
+                str(report_dir),
+            ],
+            cwd=repo_root,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return failed("report_build", error)
     report_build_ms = round((time.perf_counter() - t_rep0) * 1000.0, 2)
+    receipt["timing"]["report_build_ms"] = report_build_ms
+    finish_stage("report_build")
 
     verify_v1_ms: float | None = None
     if args.with_verify_v1:
         t_v1 = time.perf_counter()
-        subprocess.run(
-            [sys.executable, "examples/verify_offline_v1.py", "--out", str(work_dir / "verify-v1")],
-            cwd=repo_root,
-            check=True,
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "examples/verify_offline_v1.py", "--out", str(work_dir / "verify-v1")],
+                cwd=repo_root,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            return failed("verify_offline_v1", error)
         verify_v1_ms = round((time.perf_counter() - t_v1) * 1000.0, 2)
+        receipt["timing"]["verify_offline_v1_ms"] = verify_v1_ms
+        finish_stage("verify_offline_v1")
 
     ckpt_db = ckpt_dir / db_path.name
-    _sqlite_backup(db_path, ckpt_db)
-    ckpt_sha = _sha256(ckpt_db)
-    restored_db = ckpt_dir / f"restored-{db_path.name}"
-    _sqlite_backup(ckpt_db, restored_db)
-    if _sha256(restored_db) != ckpt_sha:
-        raise RuntimeError("Restored SQLite checkpoint SHA-256 mismatch")
-    with sqlite3.connect(restored_db) as rconn:
-        if rconn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-            raise RuntimeError("Restored SQLite failed PRAGMA integrity_check")
+    try:
+        _sqlite_backup(db_path, ckpt_db)
+        ckpt_sha = _sha256(ckpt_db)
+        restored_db = ckpt_dir / f"restored-{db_path.name}"
+        _sqlite_backup(ckpt_db, restored_db)
+        if _sha256(restored_db) != ckpt_sha:
+            raise RuntimeError("Restored SQLite checkpoint SHA-256 mismatch")
+        with sqlite3.connect(f"{restored_db.resolve().as_uri()}?mode=ro", uri=True) as rconn:
+            if rconn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise RuntimeError("Restored SQLite failed PRAGMA integrity_check")
+    except (OSError, sqlite3.Error, RuntimeError) as error:
+        return failed("checkpoint_or_restore", error)
+    finish_stage("checkpoint")
+    finish_stage("restore_verification")
 
     metrics = {
         "schema_version": "react.colab_m4_benchmark.v1",
@@ -276,8 +356,9 @@ def main(argv: list[str] | None = None) -> int:
         },
     }
 
-    json_out.parent.mkdir(parents=True, exist_ok=True)
-    json_out.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    receipt.update(metrics)
+    receipt["outcome"].update({"status": "PASS_MOCK_PIPELINE", "stage": "complete"})
+    json_out.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metrics, indent=2))
     return 0
 
