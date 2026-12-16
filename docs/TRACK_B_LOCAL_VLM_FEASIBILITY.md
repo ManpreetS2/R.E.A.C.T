@@ -1,13 +1,13 @@
 # Track B Feasibility & P1 v1 Reconciliation: Local `Qwen3-VL-8B` on M4 (24 GB)
 
 **Scope:** Architecture, protocol reconciliation, and offline readiness assessment only (`$0`, no model downloads, no live/local model sessions executed).
-**Protocol preservation:** Accepted protocol **P1 v1** (`c6506406d5686d1cabf090d4f353a038eb19d504`, `claude-haiku-5-5` on Windows) and the Windows-only 14-run scripted baseline authorization (`ff51bd3796fa1a938d343906d2d3644de2b9f144`) stay **strictly untouched**.
+**Protocol preservation:** Accepted protocol **P1 v1** (`c6506406d5686d1cabf090d4f353a038eb19d504`, `claude-haiku-5-5` on Windows) and the Windows-only 14-run scripted baseline authorization (PR #32 `ba902d95041d4b6fc0021fda12da030b14977e80`, the canonical Windows run SHA; `ff51bd3796fa1a938d343906d2d3644de2b9f144` is only this PR's branch base and is not a run SHA) stay **strictly untouched**.
 
 ---
 
 ## 1. Reconciliation Against Accepted P1 v1 (`c650640`)
 
-| Dimension | Accepted P1 v1 (`c650640` / `ff51bd3`) | Track B Proposed Local VLM (`Qwen3-VL-8B` on M4) | Status / Action |
+| Dimension | Accepted P1 v1 (`c650640`; authorization PR #32 `ba902d9`) | Track B Proposed Local VLM (`Qwen3-VL-8B` on M4) | Status / Action |
 | :--- | :--- | :--- | :--- |
 | **Game Contract & Keyset** | `contract.V2` (`keyset.v2`, 11 keys, `KeyS` removed, `observe`/`act`, `frames ∈ [1,120]`) | Identical | **Already exists & preserved** |
 | **Screenshot Window & Integrity** | `1280×720` PNG, max 4 screenshots/call, SHA-256 + IHDR/CRC check, `[earlier screenshot omitted]` | Identical | **Already exists & preserved** |
@@ -53,7 +53,7 @@ To close implementation gaps without disturbing P1 v1, the `omega/track-b-local-
 ## 4. Roadmap Separation: P1 v1 Completion vs Future Track B
 
 ### Milestone Path A — Accepted P1 v1 (Unchanged)
-1. **Milestone 2 (Done at `ff51bd3`):** Owner accepted P1 v1 text (`c650640`).
+1. **Milestone 2 (Done):** Owner accepted P1 v1 text (`c650640`); the acceptance is recorded in the authorization commit PR #32 `ba902d9` (sibling `ff51bd3` only bases this PR).
 2. **Milestone 3 (Pending on Windows PC):** Owner executes **one** authorized 14-run `$0` scripted baseline (`plan_sha256 bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`, `keyset.v2`) on Windows and backs up `runs/`.
 3. **Milestones 1, 4–10 (Blocked on Owner Decisions):** Smoke test authorization, Anthropic billing setup, pre-registration commit, formal 10-episode `claude-haiku-5-5` study, replay verification, footage, and final v1 release merge.
 
