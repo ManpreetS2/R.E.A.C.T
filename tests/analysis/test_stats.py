@@ -70,3 +70,18 @@ def test_median_even_and_odd() -> None:
     assert median([1.0, 3.0, 2.0]) == pytest.approx(2.0)
     assert median([1.0, 2.0, 3.0, 4.0]) == pytest.approx(2.5)
     assert median([]) is None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [math.nan, 1.0, 2.0],
+        [1.0, math.nan, 2.0],
+        [1.0, 2.0, math.nan],
+        [math.inf, 1.0],
+        [-math.inf, 1.0, 2.0],
+    ],
+)
+def test_median_rejects_non_finite_values(values: list[float]) -> None:
+    with pytest.raises(ValueError, match="median requires finite values"):
+        median(values)
