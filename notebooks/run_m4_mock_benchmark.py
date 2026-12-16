@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 import traceback
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,11 +50,11 @@ def _sha256(path: Path) -> str:
 def _sqlite_backup(src: Path, dst: Path) -> None:
     """WAL-safe SQLite snapshot using ``sqlite3.Connection.backup``."""
     src_uri = f"{src.resolve().as_uri()}?mode=ro"
-    with sqlite3.connect(src_uri, uri=True) as src_conn:
+    with closing(sqlite3.connect(src_uri, uri=True)) as src_conn:
         integrity = src_conn.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
             raise RuntimeError(f"SQLite integrity check failed: {integrity}")
-        with sqlite3.connect(dst) as dst_conn:
+        with closing(sqlite3.connect(dst)) as dst_conn:
             src_conn.backup(dst_conn)
 
 
@@ -308,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         _sqlite_backup(ckpt_db, restored_db)
         if _sha256(restored_db) != ckpt_sha:
             raise RuntimeError("Restored SQLite checkpoint SHA-256 mismatch")
-        with sqlite3.connect(f"{restored_db.resolve().as_uri()}?mode=ro", uri=True) as rconn:
+        with closing(sqlite3.connect(f"{restored_db.resolve().as_uri()}?mode=ro", uri=True)) as rconn:
             if rconn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise RuntimeError("Restored SQLite failed PRAGMA integrity_check")
     except (OSError, sqlite3.Error, RuntimeError) as error:
