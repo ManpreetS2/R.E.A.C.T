@@ -448,9 +448,13 @@ def test_failure_receipts_never_contain_secrets_from_commands_or_messages(tmp_pa
 
 def test_receipt_output_inside_a_protected_repo_path_is_refused(tmp_path: Path, monkeypatch) -> None:
     runner = _load_runner(monkeypatch)
-    repo_root = Path(runner.__file__).resolve().parents[1]
+    fake_repo = tmp_path / "repo"  # a throwaway repo root: even a broken guard can never write into the real one
+    (fake_repo / "notebooks").mkdir(parents=True)
+    monkeypatch.setattr(runner, "__file__", str(fake_repo / "notebooks" / "run_m4_mock_benchmark.py"))
+    target = fake_repo / "docs" / "assets" / "x.json"
     with pytest.raises(SystemExit, match="protected"):
-        runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(repo_root / "docs" / "assets" / "x.json")])
+        runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(target)])
+    assert not target.exists()
 
 
 def test_a_stale_temp_file_from_an_interrupted_write_does_not_block_the_next_write(tmp_path: Path, monkeypatch) -> None:
