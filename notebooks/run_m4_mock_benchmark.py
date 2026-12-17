@@ -119,7 +119,8 @@ def _peak_child_rss_mb() -> float:
 
 
 _SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)\s*[=:]\s*\S+")
+    r"(?i)\b(authorization)[\"']?\s*[=:]\s*\S+(?:\s+\S+)?"  # also a quoted key, as in a headers dict
+    r"|\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)\s*[=:]\s*\S+")
 _SECRET_VALUE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_\w{10,}"
     r"|xox[abprs]-[\w-]{10,}|AIza[\w-]{20,}|hf_[A-Za-z0-9]{10,})")
@@ -137,7 +138,7 @@ def redact_error(error: BaseException) -> str:
     for name, value in os.environ.items():
         if len(value) >= 8 and _SECRET_ASSIGNMENT.fullmatch(f"{name}=x"):
             text = text.replace(value, "<redacted>")
-    text = _SECRET_ASSIGNMENT.sub(lambda m: f"{m.group(1)}=<redacted>", text)
+    text = _SECRET_ASSIGNMENT.sub(lambda m: f"{m.group(1) or m.group(2)}=<redacted>", text)
     text = _SECRET_VALUE.sub("<redacted>", text)
     return text[:500]
 
