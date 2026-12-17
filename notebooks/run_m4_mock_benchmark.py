@@ -14,11 +14,13 @@ import json
 import os
 import platform
 import random
+import re
 import resource
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import closing
 from datetime import datetime, timezone
@@ -116,6 +118,38 @@ def _peak_child_rss_mb() -> float:
     return round(maxrss / 1024.0, 2)
 
 
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)\s*[=:]\s*\S+")
+_SECRET_VALUE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_\w{10,}"
+    r"|xox[abprs]-[\w-]{10,}|AIza[\w-]{20,}|hf_[A-Za-z0-9]{10,})")
+
+
+def redact_error(error: BaseException) -> str:
+    """A receipt-safe description of a failure. A subprocess failure is reported by exit status only (its command
+    line, stdout and stderr may carry secrets); other messages have secret-looking assignments, known token
+    formats and the values of secret-named environment variables replaced by <redacted>."""
+    if isinstance(error, subprocess.CalledProcessError):
+        return f"subprocess failed with exit status {error.returncode}"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"subprocess timed out after {error.timeout}s"
+    text = str(error)
+    for name, value in os.environ.items():
+        if len(value) >= 8 and _SECRET_ASSIGNMENT.fullmatch(f"{name}=x"):
+            text = text.replace(value, "<redacted>")
+    text = _SECRET_ASSIGNMENT.sub(lambda m: f"{m.group(1)}=<redacted>", text)
+    text = _SECRET_VALUE.sub("<redacted>", text)
+    return text[:500]
+
+
+def _refuse_protected(path: Path, repo_root: Path, what: str) -> None:
+    resolved = path.resolve()
+    for p in (repo_root / name for name in ("docs", "src", "configs", "tests", "examples", "notebooks")):
+        rp = p.resolve()
+        if resolved == rp or rp in resolved.parents or resolved in rp.parents:
+            raise SystemExit(f"Refusing {what} inside or containing protected repo path {rp}: {resolved}")
+
+
 def _validate_safe_output_dir(work_dir: Path, repo_root: Path) -> None:
     resolved = work_dir.resolve()
     protected = (
@@ -161,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _validate_safe_output_dir(args.work_dir, repo_root)
     json_out = args.json_out.resolve()
+    _refuse_protected(json_out, repo_root, "--out")
     if json_out.exists():
         raise SystemExit(f"Refusing to overwrite existing output JSON: {json_out}")
 
@@ -225,12 +260,16 @@ def main(argv: list[str] | None = None) -> int:
                 stream.write(text)
             owned.append(True)
             return
-        tmp = json_out.with_name(f"{json_out.name}.{os.getpid()}.tmp")
-        with tmp.open("x", encoding="utf-8") as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp, json_out)
+        fd, tmp = tempfile.mkstemp(prefix=f"{json_out.name}.", suffix=".tmp", dir=json_out.parent)
+        try:  # a unique temp name: a file left by an earlier interrupted write can never block this one
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(text)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(tmp, json_out)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
     def finish_stage(stage: str) -> None:
         outcome["completed_stages"].append(stage)
@@ -242,13 +281,14 @@ def main(argv: list[str] | None = None) -> int:
         interrupted = isinstance(error, KeyboardInterrupt)
         outcome.update({"status": "INTERRUPTED" if interrupted else "FAILED", "stage": stage,
                         "failed_stage": stage, "remaining_stages": stages[len(outcome["completed_stages"]):],
-                        "error_type": type(error).__name__, "error": str(error)[:500]})
+                        "error_type": type(error).__name__, "error": redact_error(error)})
         receipt["finished_utc"] = datetime.now(timezone.utc).isoformat()
         write_receipt()
         return error.returncode if isinstance(error, subprocess.CalledProcessError) else 1
 
     def run_stages() -> int:
         """The measured stages; every failure is attributed to the stage that was running."""
+        t_run0 = time.perf_counter()
 
         t_pipe0 = time.perf_counter()
         try:
@@ -343,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
             "timing": {
                 "mock_pipeline_ms": mock_pipeline_ms,
                 "report_build_ms": report_build_ms,
-                "total_wall_ms": round(mock_pipeline_ms + report_build_ms, 2),
+                "total_wall_ms": round((time.perf_counter() - t_run0) * 1000.0, 2),  # every stage, start to finish
                 "verify_offline_v1_ms": verify_v1_ms,
             },
             "throughput": {

@@ -142,33 +142,35 @@ def test_checkpoint_sqlite_uses_backup_and_verifies_sha256(tmp_path: Path) -> No
 def test_checkpoint_sqlite_leaves_wal_source_bytes_unchanged_and_opens_read_only(tmp_path: Path, monkeypatch) -> None:
     source = tmp_path / "source.sqlite"
     checkpoint = tmp_path / "copy.sqlite"
-    with closing(sqlite3.connect(source)) as db:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA wal_autocheckpoint=0")
-        db.execute("CREATE TABLE samples (value TEXT NOT NULL)")
-        db.execute("INSERT INTO samples VALUES ('wal-only row')")
-        db.commit()
-    before = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
-    opened = []
-    original_connect = sqlite3.connect
+    writer = sqlite3.connect(source)  # stays open, so the committed row lives only in the WAL during the backup
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("CREATE TABLE samples (value TEXT NOT NULL)")
+        writer.execute("INSERT INTO samples VALUES ('wal-only row')")
+        writer.commit()
+        before = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
+        assert before.get("source.sqlite-wal"), "precondition: the row must still be in a non-empty WAL"
+        opened = []
+        original_connect = sqlite3.connect
 
-    def tracking_connect(database, *args, **kwargs):
-        opened.append((str(database), kwargs.copy()))
-        return original_connect(database, *args, **kwargs)
+        def tracking_connect(database, *args, **kwargs):
+            opened.append((str(database), kwargs.copy()))
+            return original_connect(database, *args, **kwargs)
 
-    monkeypatch.setattr(cp.sqlite3, "connect", tracking_connect)
-    result = cp.checkpoint_sqlite(source, checkpoint)
-    assert cp.verify_checkpoint(checkpoint, result["sha256"])
-    source_opens = [(uri, options) for uri, options in opened if "source.sqlite" in uri]
-    assert source_opens and all(options.get("uri") is True for _uri, options in source_opens)
-    assert all("mode=ro" in uri for uri, _options in source_opens)
-    after = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
-    # SQLite can create/change sidecars while servicing a read-only WAL connection.
-    assert before["source.sqlite"] == after["source.sqlite"]
-    assert before.get("source.sqlite-wal", b"") in (after.get("source.sqlite-wal", b""), b"")
-    assert "source.sqlite-shm" in after
-    with closing(original_connect(checkpoint)) as db:
-        assert db.execute("SELECT value FROM samples").fetchone()[0] == "wal-only row"
+        monkeypatch.setattr(cp.sqlite3, "connect", tracking_connect)
+        result = cp.checkpoint_sqlite(source, checkpoint)
+        assert cp.verify_checkpoint(checkpoint, result["sha256"])
+        source_opens = [(uri, options) for uri, options in opened if "source.sqlite" in uri]
+        assert source_opens and all(options.get("uri") is True for _uri, options in source_opens)
+        assert all("mode=ro" in uri for uri, _options in source_opens)
+        after = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
+        assert before["source.sqlite"] == after["source.sqlite"]  # the main database file is never written
+        assert before["source.sqlite-wal"] == after["source.sqlite-wal"]  # nor is the WAL (no checkpoint by us)
+        with closing(original_connect(checkpoint)) as db:
+            assert db.execute("SELECT value FROM samples").fetchone()[0] == "wal-only row"
+    finally:
+        writer.close()
 
 
 def test_checkpoint_sqlite_reports_sidecar_limitations(tmp_path: Path) -> None:
@@ -417,3 +419,68 @@ def test_eval_notebook_receipt_is_atomic_and_keeps_stage_history() -> None:
     assert '"outcome": {' not in bench.split("record_stage(\"restore_verification\"")[-1]
     export = "".join(cells[7]["source"])
     assert 'open("x"' in export  # the manifest never overwrites an earlier one
+
+
+def test_failure_receipts_never_contain_secrets_from_commands_or_messages(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    secret_cmd = ["python", "-m", "x", "--token", "sk-live-abcdef1234567890", "OPENAI_API_KEY=sk-proj-zzz999"]
+
+    def fails(*a, **k):
+        raise subprocess.CalledProcessError(17, secret_cmd, output="sk-live-abcdef1234567890")
+    monkeypatch.setattr(runner.subprocess, "run", fails)
+    output = tmp_path / "receipt.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) == 17
+    text = output.read_text(encoding="utf-8")
+    assert "sk-live" not in text and "sk-proj" not in text and "--token" not in text
+    assert "exit status 17" in json.loads(text)["outcome"]["error"]
+
+    runner = _load_runner(monkeypatch)
+
+    def oserror(*a, **k):
+        raise OSError("spawn failed: ANTHROPIC_API_KEY=sk-ant-secret123 token=ghp_abcdefghijklmnop1234")
+    monkeypatch.setattr(runner.subprocess, "run", oserror)
+    output2 = tmp_path / "receipt2.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work2"), "--out", str(output2)]) == 1
+    text2 = output2.read_text(encoding="utf-8")
+    assert "sk-ant" not in text2 and "ghp_" not in text2
+    assert "<redacted>" in text2
+
+
+def test_receipt_output_inside_a_protected_repo_path_is_refused(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    repo_root = Path(runner.__file__).resolve().parents[1]
+    with pytest.raises(SystemExit, match="protected"):
+        runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(repo_root / "docs" / "assets" / "x.json")])
+
+
+def test_a_stale_temp_file_from_an_interrupted_write_does_not_block_the_next_write(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    monkeypatch.setattr(runner.subprocess, "run", _fake_pipeline)
+    output = tmp_path / "receipt.json"
+    stale = tmp_path / f"receipt.json.{runner.os.getpid()}.tmp"
+    stale.write_text("partial", encoding="utf-8")  # what a mid-write kill used to leave behind
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) == 0
+    assert json.loads(output.read_text(encoding="utf-8"))["outcome"]["status"] == "PASS_MOCK_PIPELINE"
+    assert sorted(p.name for p in tmp_path.glob("receipt.json*")) == ["receipt.json", stale.name]
+
+
+def test_total_wall_time_covers_every_measured_stage(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+
+    def slow_pipeline(cmd, *a, **k):
+        if "verify_offline_v1.py" in " ".join(map(str, cmd)):
+            runner.time.sleep(0.05)
+        return _fake_pipeline(cmd, *a, **k)
+    monkeypatch.setattr(runner.subprocess, "run", slow_pipeline)
+    output = tmp_path / "receipt.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output), "--with-verify-v1"]) == 0
+    timing = json.loads(output.read_text(encoding="utf-8"))["timing"]
+    assert timing["verify_offline_v1_ms"] >= 50
+    assert timing["total_wall_ms"] >= timing["mock_pipeline_ms"] + timing["report_build_ms"] + timing["verify_offline_v1_ms"]
+
+
+def test_eval_notebook_redacts_errors_and_uses_unique_temp_files() -> None:
+    notebook = Path(__file__).resolve().parents[1] / "notebooks" / "react_colab_free_eval.ipynb"
+    bench = "".join(json.loads(notebook.read_text(encoding="utf-8"))["cells"][6]["source"])
+    assert "redact_error(error)" in bench and "str(error)[:500]" not in bench
+    assert "tempfile.mkstemp" in bench
