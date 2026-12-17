@@ -77,7 +77,11 @@ def mean_interval(values: Sequence[float | None], confidence: float = 0.95) -> I
 def median(values: Sequence[float]) -> float | None:
     """Sample median. Even counts use the average of the two central values."""
 
-    sample = sorted(float(value) for value in values)
+    sample = [float(value) for value in values]
+    for value in sample:
+        if not math.isfinite(value):
+            raise ValueError("median requires finite values")
+    sample.sort()
     n = len(sample)
     if n == 0:
         return None
