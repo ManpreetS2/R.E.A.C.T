@@ -450,6 +450,8 @@ def test_failure_receipts_never_contain_secrets_from_commands_or_messages(tmp_pa
     "Authorization: Bearer opaque-random-value-42",
     "authorization: bearer another_opaque.credential~value",
     "AUTHORIZATION=Bearer opaque-random-value-42",
+    "rejected headers {'Authorization': 'Bearer opaque-random-value-42'}",
+    'rejected headers {"authorization": "bearer another_opaque.credential~value"}',
 ])
 def test_failure_receipts_redact_arbitrary_bearer_credentials(tmp_path: Path, monkeypatch, authorization: str) -> None:
     runner = _load_runner(monkeypatch)
@@ -460,7 +462,8 @@ def test_failure_receipts_redact_arbitrary_bearer_credentials(tmp_path: Path, mo
     assert "opaque-random-value-42" not in receipt
     assert "another_opaque.credential~value" not in receipt
     assert "<redacted>" in receipt
-    assert json.loads(receipt)["outcome"]["error"].startswith("Authorization")
+    error = json.loads(receipt)["outcome"]["error"].lower()  # the redactor keeps the header name's casing
+    assert "authorization=<redacted>" in error and "bearer" not in error
 
 
 def test_extracted_notebook_redactor_redacts_arbitrary_bearer_credentials() -> None:
@@ -481,6 +484,8 @@ def test_extracted_notebook_redactor_redacts_arbitrary_bearer_credentials() -> N
     for error in (
         OSError("Authorization: Bearer notebook-opaque-token-73"),
         OSError("aUtHoRiZaTiOn: bEaReR other.notebook_token~91"),
+        OSError("rejected headers {'Authorization': 'Bearer notebook-opaque-token-73'}"),
+        OSError('rejected headers {"authorization": "bearer other.notebook_token~91"}'),
     ):
         result = namespace["redact_error"](error)
         assert "notebook-opaque-token-73" not in result

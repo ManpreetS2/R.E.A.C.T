@@ -119,7 +119,7 @@ def _peak_child_rss_mb() -> float:
 
 
 _SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b(authorization)\s*[=:]\s*\S+(?:\s+\S+)?"
+    r"(?i)\b(authorization)[\"']?\s*[=:]\s*\S+(?:\s+\S+)?"  # also a quoted key, as in a headers dict
     r"|\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)\s*[=:]\s*\S+")
 _SECRET_VALUE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_\w{10,}"
