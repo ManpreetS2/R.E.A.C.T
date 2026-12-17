@@ -329,6 +329,11 @@ def _zero_cost_record(record: Mapping[str, Any], *, label: str) -> None:
         raise ValueError(f"{label} run is not $0 (cost_usd={cost!r})")
     if outcome["live_gate"] is not False:
         raise ValueError(f"{label} run must have outcome.live_gate=false")
+    # Failed, interrupted and incomplete runs write receipts in the same schema; their partial timings are
+    # evidence of the failure, never comparable measurements.
+    if outcome.get("status") != "PASS_MOCK_PIPELINE":
+        raise ValueError(f"{label} run did not finish (outcome.status={outcome.get('status')!r}); "
+                         "only PASS_MOCK_PIPELINE receipts can be compared")
 
 
 def _nested(record: Mapping[str, Any], keys: tuple[str, ...]) -> Any:
