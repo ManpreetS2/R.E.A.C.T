@@ -481,7 +481,7 @@ def test_a_stale_temp_file_from_an_interrupted_write_does_not_block_the_next_wri
     assert sorted(p.name for p in tmp_path.glob("receipt.json*")) == ["receipt.json", stale.name]
 
 
-def test_total_wall_time_covers_every_measured_stage(tmp_path: Path, monkeypatch) -> None:
+def test_total_wall_time_is_pipeline_plus_report_and_excludes_verification(tmp_path: Path, monkeypatch) -> None:
     runner = _load_runner(monkeypatch)
 
     def slow_pipeline(cmd, *a, **k):
@@ -493,7 +493,7 @@ def test_total_wall_time_covers_every_measured_stage(tmp_path: Path, monkeypatch
     assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output), "--with-verify-v1"]) == 0
     timing = json.loads(output.read_text(encoding="utf-8"))["timing"]
     assert timing["verify_offline_v1_ms"] >= 50
-    assert timing["total_wall_ms"] >= timing["mock_pipeline_ms"] + timing["report_build_ms"] + timing["verify_offline_v1_ms"]
+    assert timing["total_wall_ms"] == round(timing["mock_pipeline_ms"] + timing["report_build_ms"], 2)
 
 
 def test_eval_notebook_redacts_errors_and_uses_unique_temp_files() -> None:

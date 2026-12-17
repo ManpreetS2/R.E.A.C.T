@@ -383,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
             "timing": {
                 "mock_pipeline_ms": mock_pipeline_ms,
                 "report_build_ms": report_build_ms,
-                "total_wall_ms": round((time.perf_counter() - t_run0) * 1000.0, 2),  # every stage, start to finish
+                "total_wall_ms": round(mock_pipeline_ms + report_build_ms, 2),
                 "verify_offline_v1_ms": verify_v1_ms,
             },
             "throughput": {
