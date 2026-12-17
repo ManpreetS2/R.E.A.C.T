@@ -247,7 +247,8 @@ def checkpoint_sqlite(source: str | Path, destination: str | Path) -> dict[str, 
         # Exclusive creation ensures cleanup below can only remove a file created by this call.
         with destination_path.open("xb"):
             created_destination = True
-        with closing(sqlite3.connect(source_path)) as source_conn:
+        source_uri = f"{source_path.as_uri()}?mode=ro"
+        with closing(sqlite3.connect(source_uri, uri=True)) as source_conn:
             source_integrity = source_conn.execute("PRAGMA integrity_check").fetchone()
             if not source_integrity or source_integrity[0] != "ok":
                 raise ValueError(
@@ -267,6 +268,13 @@ def checkpoint_sqlite(source: str | Path, destination: str | Path) -> dict[str, 
             "bytes": destination_path.stat().st_size,
             "backup_method": "sqlite3.Connection.backup",
             "verified": True,
+            "source_access": "read_only",
+            "wal_note": (
+                "Checkpoint is a self-contained SQLite backup. The source was opened read-only; "
+                "SQLite may still use or update its WAL/SHM sidecars when reading a WAL database, "
+                "so this does not guarantee byte-for-byte sidecar immutability or an atomic copy "
+                "of database plus sidecars."
+            ),
         }
     except BaseException:
         if created_destination:
@@ -321,6 +329,11 @@ def _zero_cost_record(record: Mapping[str, Any], *, label: str) -> None:
         raise ValueError(f"{label} run is not $0 (cost_usd={cost!r})")
     if outcome["live_gate"] is not False:
         raise ValueError(f"{label} run must have outcome.live_gate=false")
+    # Failed, interrupted and incomplete runs write receipts in the same schema; their partial timings are
+    # evidence of the failure, never comparable measurements.
+    if outcome.get("status") != "PASS_MOCK_PIPELINE":
+        raise ValueError(f"{label} run did not finish (outcome.status={outcome.get('status')!r}); "
+                         "only PASS_MOCK_PIPELINE receipts can be compared")
 
 
 def _nested(record: Mapping[str, Any], keys: tuple[str, ...]) -> Any:

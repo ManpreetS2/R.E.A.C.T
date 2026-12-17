@@ -36,7 +36,7 @@ def _record(label: str, *, pipeline: float = 10.0, report: float = 3.0, rss: flo
         "timing": {"mock_pipeline_ms": pipeline, "report_build_ms": report},
         "memory": {"peak_child_rss_mb": rss},
         "throughput": {"tokens_per_s": tokens, "warm_latency_ms_p50": latency},
-        "outcome": {"cost_usd": 0, "live_gate": False},
+        "outcome": {"status": "PASS_MOCK_PIPELINE", "cost_usd": 0, "live_gate": False},
     }
 
 
@@ -134,8 +134,78 @@ def test_checkpoint_sqlite_uses_backup_and_verifies_sha256(tmp_path: Path) -> No
     assert cp.verify_checkpoint(checkpoint, result["sha256"]) is True
     with closing(sqlite3.connect(checkpoint)) as db:
         assert db.execute("SELECT value FROM samples").fetchone()[0] == "committed in WAL"
+    assert not Path(str(source) + "-wal").exists() or Path(str(source) + "-wal").stat().st_size == 0
     with pytest.raises(FileExistsError):
         cp.checkpoint_sqlite(source, checkpoint)
+
+
+def test_checkpoint_sqlite_leaves_wal_source_bytes_unchanged_and_opens_read_only(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.sqlite"
+    checkpoint = tmp_path / "copy.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("CREATE TABLE samples (value TEXT NOT NULL)")
+        db.execute("INSERT INTO samples VALUES ('wal-only row')")
+        db.commit()
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
+    opened = []
+    original_connect = sqlite3.connect
+
+    def tracking_connect(database, *args, **kwargs):
+        opened.append((str(database), kwargs.copy()))
+        return original_connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(cp.sqlite3, "connect", tracking_connect)
+    result = cp.checkpoint_sqlite(source, checkpoint)
+    assert cp.verify_checkpoint(checkpoint, result["sha256"])
+    source_opens = [(uri, options) for uri, options in opened if "source.sqlite" in uri]
+    assert source_opens and all(options.get("uri") is True for _uri, options in source_opens)
+    assert all("mode=ro" in uri for uri, _options in source_opens)
+    after = {p.name: p.read_bytes() for p in tmp_path.glob("source.sqlite*")}
+    # SQLite can create/change sidecars while servicing a read-only WAL connection.
+    assert before["source.sqlite"] == after["source.sqlite"]
+    assert before.get("source.sqlite-wal", b"") in (after.get("source.sqlite-wal", b""), b"")
+    assert "source.sqlite-shm" in after
+    with closing(original_connect(checkpoint)) as db:
+        assert db.execute("SELECT value FROM samples").fetchone()[0] == "wal-only row"
+
+
+def test_checkpoint_sqlite_reports_sidecar_limitations(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE samples (value TEXT)")
+        db.commit()
+    result = cp.checkpoint_sqlite(source, tmp_path / "copy.sqlite")
+    assert result["source_access"] == "read_only"
+    assert "sidecar" in result["wal_note"].lower()
+
+
+def test_run_receipt_records_subprocess_failure_without_secrets_or_overwrite(tmp_path: Path, monkeypatch) -> None:
+    runner_path = Path(__file__).resolve().parents[1] / "notebooks" / "run_m4_mock_benchmark.py"
+    runner_spec = importlib.util.spec_from_file_location("mock_benchmark", runner_path)
+    assert runner_spec and runner_spec.loader
+    runner = importlib.util.module_from_spec(runner_spec)
+    runner_spec.loader.exec_module(runner)
+    monkeypatch.setattr(runner, "PAID_ENV_VARS", ())
+    monkeypatch.setattr(runner, "PROXY_ENV_VARS", ())
+    monkeypatch.setattr(runner, "_detect_platform", lambda label: {"label": label, "ram_total_mb": 0, "vram_total_mb": None})
+    monkeypatch.setattr(runner.subprocess, "check_output", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(runner.sys, "platform", "linux")
+    monkeypatch.setattr(runner, "__file__", str(runner_path))
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
+        subprocess.CalledProcessError(17, ["mock-command"], stderr="ANTHROPIC_API_KEY=must-not-appear")
+    ))
+    work = tmp_path / "work"
+    output = tmp_path / "receipt.json"
+    rc = runner.main(["--work-dir", str(work), "--out", str(output)])
+    assert rc == 17
+    receipt = json.loads(output.read_text(encoding="utf-8"))
+    assert receipt["outcome"]["status"] == "FAILED"
+    assert receipt["outcome"]["failed_stage"] == "mock_pipeline"
+    assert "ANTHROPIC_API_KEY" not in output.read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="overwrite"):
+        runner.main(["--work-dir", str(tmp_path / "other"), "--out", str(output)])
 
 
 def test_checkpoint_sqlite_removes_partial_destination_on_failure(tmp_path: Path, monkeypatch) -> None:
@@ -238,3 +308,112 @@ def test_compare_runs_refuses_study_v3_markers_anywhere(marker_location) -> None
     marker_location(m4)
     with pytest.raises(ValueError, match="study-v3 records are excluded"):
         cp.compare_runs(m4, _record("colab"))
+
+
+def _load_runner(monkeypatch):
+    runner_path = Path(__file__).resolve().parents[1] / "notebooks" / "run_m4_mock_benchmark.py"
+    runner_spec = importlib.util.spec_from_file_location("mock_benchmark_receipts", runner_path)
+    assert runner_spec and runner_spec.loader
+    runner = importlib.util.module_from_spec(runner_spec)
+    runner_spec.loader.exec_module(runner)
+    monkeypatch.setattr(runner, "PAID_ENV_VARS", ())
+    monkeypatch.setattr(runner, "PROXY_ENV_VARS", ())
+    monkeypatch.setattr(runner, "_detect_platform", lambda label: {"label": label, "ram_total_mb": 0, "vram_total_mb": None})
+    monkeypatch.setattr(runner, "_installed_packages", lambda: {})
+    monkeypatch.setattr(runner.subprocess, "check_output", lambda *a, **k: "a" * 40 if "rev-parse" in a[0] else "")
+    monkeypatch.setattr(runner, "__file__", str(runner_path))
+    return runner
+
+
+def _fake_pipeline(cmd, *args, **kwargs):
+    """Stand-in for the mock pipeline: creates the SQLite database the real run would write."""
+    if "--database" in cmd:
+        with closing(sqlite3.connect(cmd[cmd.index("--database") + 1])) as db:
+            db.execute("CREATE TABLE runs (value TEXT)")
+            db.commit()
+    return subprocess.CompletedProcess(cmd, 0)
+
+
+def test_successful_receipt_keeps_stage_history_and_start_time(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    monkeypatch.setattr(runner.subprocess, "run", _fake_pipeline)
+    output = tmp_path / "receipt.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) == 0
+    receipt = json.loads(output.read_text(encoding="utf-8"))
+    outcome = receipt["outcome"]
+    assert outcome["status"] == "PASS_MOCK_PIPELINE" and outcome["stage"] == "complete"
+    assert outcome["completed_stages"] == ["mock_pipeline", "report_build", "checkpoint", "restore_verification"]
+    assert outcome["remaining_stages"] == []
+    assert "hard_kill_note" in outcome
+    assert receipt["started_utc"] == receipt["created_utc"]
+    assert receipt["finished_utc"] >= receipt["started_utc"]
+    assert receipt["checkpoint"]["verified_on_restore"] is True
+
+
+def test_checkpoint_failure_is_attributed_to_the_checkpoint_stage(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    monkeypatch.setattr(runner.subprocess, "run", _fake_pipeline)
+
+    def broken_backup(src, dst):
+        raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(runner, "_sqlite_backup", broken_backup)
+    output = tmp_path / "receipt.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) == 1
+    outcome = json.loads(output.read_text(encoding="utf-8"))["outcome"]
+    assert outcome["status"] == "FAILED" and outcome["failed_stage"] == "checkpoint"
+    assert outcome["completed_stages"] == ["mock_pipeline", "report_build"]
+    assert outcome["remaining_stages"] == ["checkpoint", "restore_verification"]
+
+
+def test_interrupt_records_an_interrupted_receipt_and_still_raises(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(runner.subprocess, "run", interrupted)
+    output = tmp_path / "receipt.json"
+    with pytest.raises(KeyboardInterrupt):
+        runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)])
+    outcome = json.loads(output.read_text(encoding="utf-8"))["outcome"]
+    assert outcome["status"] == "INTERRUPTED" and outcome["failed_stage"] == "mock_pipeline"
+
+
+def test_every_receipt_rewrite_is_atomic_and_valid_json(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    monkeypatch.setattr(runner.subprocess, "run", _fake_pipeline)
+    output = tmp_path / "receipt.json"
+    seen = []
+    real_replace = runner.os.replace
+
+    def checked_replace(src, dst):
+        if Path(dst) == output.resolve():
+            seen.append(json.loads(Path(src).read_text(encoding="utf-8"))["outcome"]["status"])
+            json.loads(output.read_text(encoding="utf-8"))  # the old receipt stays whole until the swap
+        return real_replace(src, dst)
+    monkeypatch.setattr(runner.os, "replace", checked_replace)
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) == 0
+    assert seen and seen[-1] == "PASS_MOCK_PIPELINE"
+    assert not list(tmp_path.glob("receipt.json.*"))  # no temp files left behind
+
+
+@pytest.mark.parametrize("status", ["FAILED", "INCOMPLETE", "INTERRUPTED", None])
+def test_compare_runs_rejects_receipts_that_did_not_pass(status) -> None:
+    bad = _record("colab")
+    if status is None:
+        del bad["outcome"]["status"]
+    else:
+        bad["outcome"]["status"] = status
+    with pytest.raises(ValueError, match="PASS_MOCK_PIPELINE"):
+        cp.compare_runs(_record("m4"), bad)
+    with pytest.raises(ValueError, match="PASS_MOCK_PIPELINE"):
+        cp.compare_runs(bad, _record("m4"))
+
+
+def test_eval_notebook_receipt_is_atomic_and_keeps_stage_history() -> None:
+    notebook = Path(__file__).resolve().parents[1] / "notebooks" / "react_colab_free_eval.ipynb"
+    cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
+    bench = "".join(cells[6]["source"])
+    assert "os.replace" in bench and "metrics_path.write_text" not in bench
+    assert '"outcome": {' not in bench.split("record_stage(\"restore_verification\"")[-1]
+    export = "".join(cells[7]["source"])
+    assert 'open("x"' in export  # the manifest never overwrites an earlier one
