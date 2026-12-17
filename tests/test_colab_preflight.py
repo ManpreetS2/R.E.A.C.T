@@ -446,6 +446,48 @@ def test_failure_receipts_never_contain_secrets_from_commands_or_messages(tmp_pa
     assert "<redacted>" in text2
 
 
+@pytest.mark.parametrize("authorization", [
+    "Authorization: Bearer opaque-random-value-42",
+    "authorization: bearer another_opaque.credential~value",
+    "AUTHORIZATION=Bearer opaque-random-value-42",
+])
+def test_failure_receipts_redact_arbitrary_bearer_credentials(tmp_path: Path, monkeypatch, authorization: str) -> None:
+    runner = _load_runner(monkeypatch)
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError(authorization)))
+    output = tmp_path / "receipt.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) == 1
+    receipt = output.read_text(encoding="utf-8")
+    assert "opaque-random-value-42" not in receipt
+    assert "another_opaque.credential~value" not in receipt
+    assert "<redacted>" in receipt
+    assert json.loads(receipt)["outcome"]["error"].startswith("Authorization")
+
+
+def test_extracted_notebook_redactor_redacts_arbitrary_bearer_credentials() -> None:
+    import ast
+    import os
+    import re
+
+    notebook = Path(__file__).resolve().parents[1] / "notebooks" / "react_colab_free_eval.ipynb"
+    source = "".join(json.loads(notebook.read_text(encoding="utf-8"))["cells"][6]["source"])
+    tree = ast.parse(source)
+    wanted = {"SECRET_ASSIGNMENT", "SECRET_VALUE"}
+    nodes = [node for node in tree.body if isinstance(node, (ast.Assign, ast.FunctionDef)) and (
+        (isinstance(node, ast.FunctionDef) and node.name == "redact_error") or
+        (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in wanted for target in node.targets))
+    )]
+    namespace = {"re": re, "os": os, "subprocess": subprocess}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(notebook), "exec"), namespace)
+    for error in (
+        OSError("Authorization: Bearer notebook-opaque-token-73"),
+        OSError("aUtHoRiZaTiOn: bEaReR other.notebook_token~91"),
+    ):
+        result = namespace["redact_error"](error)
+        assert "notebook-opaque-token-73" not in result
+        assert "other.notebook_token~91" not in result
+        assert "<redacted>" in result
+
+
 def test_a_timed_out_subprocess_is_reported_by_timeout_only(tmp_path: Path, monkeypatch) -> None:
     runner = _load_runner(monkeypatch)
     secret_cmd = ["python", "-m", "x", "--token", "sk-live-abcdef1234567890"]
