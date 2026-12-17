@@ -446,6 +446,19 @@ def test_failure_receipts_never_contain_secrets_from_commands_or_messages(tmp_pa
     assert "<redacted>" in text2
 
 
+def test_a_timed_out_subprocess_is_reported_by_timeout_only(tmp_path: Path, monkeypatch) -> None:
+    runner = _load_runner(monkeypatch)
+    secret_cmd = ["python", "-m", "x", "--token", "sk-live-abcdef1234567890"]
+
+    def times_out(*a, **k):
+        raise subprocess.TimeoutExpired(secret_cmd, 42, output=b"sk-live-abcdef1234567890")
+    monkeypatch.setattr(runner.subprocess, "run", times_out)
+    output = tmp_path / "receipt.json"
+    assert runner.main(["--work-dir", str(tmp_path / "work"), "--out", str(output)]) != 0
+    text = output.read_text(encoding="utf-8")
+    assert "sk-live" not in text and "--token" not in text
+    assert json.loads(text)["outcome"]["error"] == "subprocess timed out after 42s"
+
 def test_receipt_output_inside_a_protected_repo_path_is_refused(tmp_path: Path, monkeypatch) -> None:
     runner = _load_runner(monkeypatch)
     fake_repo = tmp_path / "repo"  # a throwaway repo root: even a broken guard can never write into the real one
