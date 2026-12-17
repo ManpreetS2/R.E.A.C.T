@@ -93,7 +93,7 @@
 | Use | What it needs before running |
 | --- | --- |
 | Offline tests, scripted-mock runs, replay and report checks on a CPU runtime | Nothing further |
-| Open-weight VLM inference and evaluation | A written, dated owner approval here naming the model and revision, data and seeds, call budget and commit; this covers the model download. The experiment loop also still lacks a reviewed loopback-only local provider |
+| Open-weight VLM inference and evaluation | A written, dated owner approval here naming the model and revision, data and seeds, call budget and commit; this covers the model download. Two separate paths: the blind-visual track has an offline-tested, loopback-only local OpenAI-compatible adapter (`rewardbench.blindplay`, Track B, PR #33) that is **not enabled** (`LOCAL_VLM_PERMITTED` and `LIVE_CALLS_PERMITTED` are `False`; no real local runtime, model or weight file has been run or verified), while the structured-controller experiment runner (`rewardbench.run`, hosted providers only) still has no local provider and the Colab benchmark measures only the scripted mock pipeline |
 | RL training (classical baselines such as PPO on LunarLander) and its benchmarking | A new protocol and owner approval. Not fine-tuning of an evaluated language model (§1.2), and never reported as in-context adaptation |
 | Speed and memory comparison of the local Apple M4 (24 GB) with a Colab GPU | Nothing further for test-suite or simulator timing; any comparison that runs a model needs the inference approval above |
 
