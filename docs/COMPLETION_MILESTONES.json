@@ -1,0 +1,196 @@
+{
+  "project": "R.E.A.C.T. v1 — blind visual ApolloLander gameplay study",
+  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3",
+  "scoring": "A milestone counts only when its acceptance criterion is met and evidenced; 'earned' records partial credit already verified. No estimated points.",
+  "milestones": [
+    {
+      "id": "A",
+      "title": "Authentic original-game bridge + deterministic replay",
+      "weight": 8,
+      "earned": 8,
+      "status": "done",
+      "owner_action": false,
+      "depends_on": [],
+      "criterion": "Upstream hashes verified; scripted sessions replay byte-identically",
+      "evidence": "Mission 013/016; docs/BLIND_VISUAL_FOUNDATION.md"
+    },
+    {
+      "id": "B",
+      "title": "OS-isolated player runtime on the chosen platform (Windows)",
+      "weight": 7,
+      "earned": 7,
+      "status": "done",
+      "owner_action": false,
+      "depends_on": [
+        "A"
+      ],
+      "criterion": "All isolation probes denied on the verified Windows PC",
+      "evidence": "Mission 014/016; docs/ISOLATED_PLAYER_RUNTIME.md"
+    },
+    {
+      "id": "C",
+      "title": "Offline model gateway + budget ledger",
+      "weight": 7,
+      "earned": 7,
+      "status": "done",
+      "owner_action": false,
+      "depends_on": [
+        "B"
+      ],
+      "criterion": "Offline gateway tests pass; historical spend counted",
+      "evidence": "Mission 015A; docs/OFFLINE_AI_GATEWAY.md"
+    },
+    {
+      "id": "D",
+      "title": "Gated live transport verified against a mock server",
+      "weight": 5,
+      "earned": 5,
+      "status": "done",
+      "owner_action": false,
+      "depends_on": [
+        "C"
+      ],
+      "criterion": "Mock-server verification incl. ACL fix; real endpoint excluded",
+      "evidence": "Mission 015B/016/018; docs/LIVE_TRANSPORT_PREPARATION.md"
+    },
+    {
+      "id": "M2",
+      "title": "Final protocol approval",
+      "weight": 5,
+      "earned": 5,
+      "status": "done",
+      "owner_action": true,
+      "depends_on": [],
+      "criterion": "Consolidated protocol text with dated owner acceptance in PROJECT.md",
+      "evidence": "PROJECT.md §0.3 Sentence A (2026-11-05), protocol P1 v1 at c6506406d5686d1cabf090d4f353a038eb19d504"
+    },
+    {
+      "id": "M3",
+      "title": "Official non-AI scripted baselines (14 runs)",
+      "weight": 5,
+      "earned": 0,
+      "status": "open",
+      "owner_action": true,
+      "depends_on": [
+        "M2"
+      ],
+      "criterion": "14 runs recorded once at run SHA ba902d95041d4b6fc0021fda12da030b14977e80 per docs/BASELINE_EXECUTION_CARD.md; plan_sha256 bb527a18…22dd; summary + hashes committed, raw local + off-machine copy",
+      "evidence": "Authorized by PROJECT.md §0.3 Sentence B; NOT yet executed. Needs the verified Windows PC and an owner-chosen private off-machine evidence destination (D15)"
+    },
+    {
+      "id": "M1",
+      "title": "Real-provider screenshot-to-action smoke test",
+      "weight": 10,
+      "earned": 0,
+      "status": "open",
+      "owner_action": true,
+      "depends_on": [
+        "M3"
+      ],
+      "criterion": "One authorized session (≤30 calls, $0.50 session cap): the provider returns a valid tool call from a real screenshot and the game advances; ledger reconciled with Console; flag set back to False. A failure, with its cause documented, still counts as a result",
+      "evidence": "Not authorized. Owner-only: API billing/limits, workspace key, reviewed LIVE_CALLS_PERMITTED commit, terminal confirmation (launch card, MISSION_016 §5)"
+    },
+    {
+      "id": "M4",
+      "title": "Protocol pre-registration",
+      "weight": 5,
+      "earned": 0,
+      "status": "open",
+      "owner_action": true,
+      "depends_on": [
+        "M1",
+        "M2",
+        "M3"
+      ],
+      "criterion": "Commit + configuration hash recorded in PROJECT.md before the first study call",
+      "evidence": "Not started"
+    },
+    {
+      "id": "M5",
+      "title": "Formal 10-episode blind-gameplay study",
+      "weight": 15,
+      "earned": 0,
+      "status": "open",
+      "owner_action": true,
+      "depends_on": [
+        "M4"
+      ],
+      "criterion": "Session finished or stopped by a predeclared rule; all episodes reported",
+      "evidence": "Not authorized; cumulative cap $1.00 incl. $0.106019 spent"
+    },
+    {
+      "id": "M6",
+      "title": "Independent terminal-outcome and replay verification",
+      "weight": 6,
+      "earned": 0,
+      "status": "open",
+      "owner_action": false,
+      "depends_on": [
+        "M5"
+      ],
+      "criterion": "Each study episode replayed in fresh Chromium reproducing every screenshot; referee outcomes agree with HUD",
+      "evidence": "Blocked by M5"
+    },
+    {
+      "id": "M7",
+      "title": "Results and limitations",
+      "weight": 6,
+      "earned": 0,
+      "status": "open",
+      "owner_action": false,
+      "depends_on": [
+        "M6"
+      ],
+      "criterion": "Chronological results with hashes; no learning claim unless supported; limitations section",
+      "evidence": "Blocked by M6",
+      "owner_review": true
+    },
+    {
+      "id": "M8",
+      "title": "Authentic demonstration footage",
+      "weight": 5,
+      "earned": 0,
+      "status": "open",
+      "owner_action": false,
+      "depends_on": [
+        "M6"
+      ],
+      "criterion": "Footage rendered from the replayed referee record of the actual study",
+      "evidence": "Blocked by M6"
+    },
+    {
+      "id": "M9",
+      "title": "Safe integration of existing PRs",
+      "weight": 6,
+      "earned": 0,
+      "status": "open",
+      "owner_action": true,
+      "depends_on": [
+        "M7"
+      ],
+      "criterion": "Owner-approved order and disposition of every open draft; tests green after each step",
+      "evidence": "docs/V1_RELEASE_INTEGRATION_PLAN.md; Track B PRs #33/#35/#37/#39 integrated into candidate/track-b-offline-2026-12-16 pending owner disposition"
+    },
+    {
+      "id": "M10",
+      "title": "Docs, install verification, v1 release",
+      "weight": 10,
+      "earned": 2,
+      "status": "open",
+      "owner_action": true,
+      "depends_on": [
+        "M9"
+      ],
+      "criterion": "Clean-clone install + tests + README quick-start on a clean machine; tag and GitHub release",
+      "evidence": "Install and tests verified on the Windows PC (2 of 10); tag/release are owner actions"
+    }
+  ],
+  "track_b": {
+    "status": "offline preparation complete and integrated into the candidate; parked by owner decision on #34 (2026-12-16)",
+    "not_a_v1_milestone": true
+  },
+  "fields": {
+    "owner_action": "the milestone cannot be completed without an owner-only action (approval, execution authority, billing, merge or tag)",
+    "owner_review": "the deliverable is produced by agents but needs the owner's review before it counts (Mission 016 §6 'review')"
+  }
+}

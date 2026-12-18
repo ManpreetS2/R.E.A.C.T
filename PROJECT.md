@@ -86,6 +86,25 @@
 
 **Tracking:** Protocol acceptance satisfies the documented 5-point protocol-approval criterion; the 5-point baseline milestone is **not earned** until 14 genuine non-AI runs are recorded and verified. No real model has played and the live gate remains closed. The accepted protocol SHA is `c6506406d5686d1cabf090d4f353a038eb19d504`; the distinct **run SHA** is the commit that introduces this entry and must be recorded in the baseline receipts/report.
 
+#### Google Colab Free as a $0 research environment — 2026-12-13
+
+**Source:** owner direction of 2026-12-13, relayed through the coordinating agent. Google Colab **Free** is an approved zero-cost place to do research work. It has not been used by this project yet. This entry approves the **environment only**: it authorizes no experiment, model run, download, spending, live flag or merge. Setup commands, limits and reproducibility rules are in [`docs/ZERO_COST_INFERENCE_ASSESSMENT.md` §5](docs/ZERO_COST_INFERENCE_ASSESSMENT.md#5-google-colab-free-not-yet-used-by-this-project).
+
+| Use | What it needs before running |
+| --- | --- |
+| Offline tests, scripted-mock runs, replay and report checks on a CPU runtime | Nothing further |
+| Open-weight VLM inference and evaluation | A written, dated owner approval here naming the model and revision, data and seeds, call budget and commit; this covers the model download. Two separate paths: the blind-visual track has an offline-tested, loopback-only local OpenAI-compatible adapter (`rewardbench.blindplay`, Track B, PR #33) that is **not enabled** (`LOCAL_VLM_PERMITTED` and `LIVE_CALLS_PERMITTED` are `False`; no real local runtime, model or weight file has been run or verified), while the structured-controller experiment runner (`rewardbench.run`, hosted providers only) still has no local provider and the Colab benchmark measures only the scripted mock pipeline |
+| RL training (classical baselines such as PPO on LunarLander) and its benchmarking | A new protocol and owner approval. Not fine-tuning of an evaluated language model (§1.2), and never reported as in-context adaptation |
+| Speed and memory comparison of the local Apple M4 (24 GB) with a Colab GPU | Nothing further for test-suite or simulator timing; any comparison that runs a model needs the inference approval above |
+
+**Cost and limits.** $0 only: no Colab Pro, compute units, purchased or promotional credits, billing account or paid API key. Work within the free runtime, GPU and usage limits; do not use extra accounts, keep-alive scripts, tunnels or other ways around them. If a free GPU is unavailable, wait or run locally.
+
+**Not on Colab.** Blind-visual play (`rewardbench.blindplay`) requires Windows or macOS isolation. P1 v1 stays on the verified Windows PC (D6), and no Colab run replaces its baselines or any platform-matched comparator. Reserved held-out seeds are not evaluated there without explicit approval. Do not upload local-only raw records, credentials or private data.
+
+**Reproducibility.** A Colab run counts as evidence only if it records the repository commit and config hash; model revision, weight-file SHA-256 and quantization; engine and package versions; sampling settings and seeds; GPU name and driver; and calls, wall-clock time, errors and interruptions. Keep Colab results separate from hosted-API, macOS and Windows results, and run both arms of a paired comparison in one session.
+
+**Checkpoints and sessions.** The Colab VM and disk are temporary. Before a session ends, and periodically during long work, save checkpoints, logs, `runs/` and `reports/` off the VM with their SHA-256 hashes. Record every restart and the checkpoint it resumed from. Report incomplete sessions as incomplete; do not rerun for better results.
+
 ### 0.4 Repository workflow and document authority
 
 1. **`PROJECT.md` is the main living project specification.** Update the *current-direction, decision, roadmap and results* portions whenever an owner-approved mission changes scope. Add dated decision entries; avoid rewriting past experiments to imply a different original hypothesis.

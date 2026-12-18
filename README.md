@@ -275,6 +275,7 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 | `docs/assets/v1-evidence/` | Tracked figures + sample flight |
 | `PLAN.md` | Engineering roadmap (Agent 4) |
 | `examples/heldout/README.md` | Freeze / held-out commands |
+| `docs/ZERO_COST_INFERENCE_ASSESSMENT.md` | Zero-cost inference options, incl. Google Colab Free |
 
 ## Credits
 
