@@ -29,7 +29,10 @@ from rewardbench.environments.apollolander.flight_record import (
     build_flight_record,
     compare_observations,
     compare_terminal,
+    controller_hash,
+    flight_record_stem,
     load_flight_record,
+    trace_hash,
     write_flight_record,
 )
 from rewardbench.environments.apollolander.recording import write_flight_video
@@ -39,13 +42,16 @@ from rewardbench.environments.apollolander.schema import (
     guidance_action,
     normalize_controller,
     random_action,
+    resolve_policies,
     validate_controller,
 )
 from rewardbench.environments.apollolander.starts import (
+    PAD_MID_X,
     START_SCHEDULE_VERSION,
     checked_start,
     derive_start,
     schedule_document,
+    schedule_spec,
     standard_start,
 )
 from rewardbench.environments.lunarlander.seeds import validate_seed_split
@@ -60,6 +66,7 @@ class ApolloLanderAdapter:
     """Fixed lunar map with optional seed-derived research starts."""
 
     environment_id = ENVIRONMENT_ID
+    environment_version = ENVIRONMENT_VERSION
 
     def __init__(
         self,
@@ -72,6 +79,9 @@ class ApolloLanderAdapter:
         start_schedule_version: str = START_SCHEDULE_VERSION,
         vary_fuel: bool = False,
         experiment_id: str | None = None,
+        split: str | None = None,
+        origin: str = "unspecified",
+        allowed_policies: Sequence[str] | None = None,
     ) -> None:
         self.max_steps = max_steps
         self.locked_camera = locked_camera
@@ -81,11 +91,15 @@ class ApolloLanderAdapter:
         self.start_schedule_version = start_schedule_version
         self.vary_fuel = bool(vary_fuel)
         self.experiment_id = experiment_id
+        self.split = split
+        self.origin = origin
         # Validate the schedule version at construction time.
         schedule_document(self.start_schedule_version)
+        # The controller search space offered to (and accepted from) a model. Default: every policy.
+        self.allowed_policies = resolve_policies(allowed_policies)
 
     def validate_controller(self, controller: Mapping[str, Any] | str):
-        return validate_controller(controller)
+        return validate_controller(controller, self.allowed_policies)
 
     def close(self) -> None:
         return None
@@ -114,7 +128,8 @@ class ApolloLanderAdapter:
             environment_id=CONTRACT_ENVIRONMENT_ID,
             display_name="ApolloLander",
             task_description=task,
-            controller_schema=controller_schema_document(),
+            controller_schema=controller_schema_document(
+                self.allowed_policies, max_steps=self.max_steps, start_summary=self._start_summary()),
             action_space_summary="thrust from 0 to 1 and rotation in 10 degree steps from -90 to 90",
             observation_space_summary=(
                 "x, y, vx, vy, rotation, fuel, altitude, and horizontal offset from the pad center"
@@ -126,7 +141,7 @@ class ApolloLanderAdapter:
         contracts = _contracts()
         if isinstance(parameters, (str, bytes)) or not isinstance(parameters, Mapping):
             return contracts.ValidationResult(False, "controller parameters must be a mapping")
-        status = validate_controller(dict(parameters))
+        status = validate_controller(dict(parameters), self.allowed_policies)
         if not status.valid:
             return contracts.ValidationResult(False, status.reason or "invalid controller")
         return contracts.ValidationResult(True, None)
@@ -159,7 +174,7 @@ class ApolloLanderAdapter:
             raise adapter_error(validation.error or "invalid controller")
         started = time.perf_counter()
         episode = self._run_episode(
-            normalize_controller(dict(policy.parameters)),
+            normalize_controller(dict(policy.parameters), self.allowed_policies),
             seed=seed,
             revision=revision_index,
             max_steps=max_steps or self.max_steps,
@@ -168,6 +183,8 @@ class ApolloLanderAdapter:
             output=self.record_dir,
             model=getattr(policy, "model_id", None) or "unspecified",
             episode_index=episode_index,
+            split=self.split,
+            origin=self.origin,
         )
         elapsed = time.perf_counter() - started
         verified = episode.get("verified") or {}
@@ -230,7 +247,7 @@ class ApolloLanderAdapter:
             )
         checked = checked_start(start)
         learning = autonomous_learning_claimed(origin)
-        status = validate_controller(controller)
+        status = validate_controller(controller, self.allowed_policies)
         if not status.valid:
             return {
                 "environment_id": self.environment_id,
@@ -247,7 +264,7 @@ class ApolloLanderAdapter:
                     for seed in seeds
                 ],
             }
-        normalized = normalize_controller(controller)
+        normalized = normalize_controller(controller, self.allowed_policies)
         output = Path(record_dir) if record_dir is not None else None
         selected = list(seeds if video_seeds is None else video_seeds) if record_video else []
         unknown = sorted(set(selected) - set(seeds))
@@ -340,26 +357,36 @@ class ApolloLanderAdapter:
             payload = load_flight_record(record)
         else:
             payload = dict(record)
+        if payload.get("environment_version") != self.environment_version:
+            raise ValueError("flight record environment version does not match this adapter")
         if payload.get("research_mode") and not self.research_mode:
             raise ValueError("flight record requires research_mode=True on this adapter")
         if (not payload.get("research_mode")) and self.research_mode:
             raise ValueError("flight record is fixed-start; construct adapter with research_mode=False")
         if payload.get("research_mode"):
+            if bool(payload.get("vary_fuel")) != self.vary_fuel:
+                raise ValueError("flight record vary_fuel does not match this adapter")
             version = payload.get("start_schedule_version")
             if version != self.start_schedule_version:
                 raise ValueError(
                     f"start schedule {version!r} does not match adapter {self.start_schedule_version!r}"
                 )
+        structural = _structural_problems(payload)
+        if structural:
+            return _rejected(payload, structural, reward_tol, state_tol)
         seed = int(payload["episode_seed"])
         trace = list(payload["trace"])
         # maxSteps must match the original episode so timeouts fire on the same step.
         original_max = int(payload.get("max_steps") or payload["terminal"]["steps"])
-        replayed = self.replay(
-            trace,
-            seed=seed if payload.get("research_mode") else None,
-            start=None if payload.get("research_mode") else payload["initial_state"],
-            max_steps=original_max,
-        )
+        try:
+            replayed = self.replay(
+                trace,
+                seed=seed if payload.get("research_mode") else None,
+                start=None if payload.get("research_mode") else payload["initial_state"],
+                max_steps=original_max,
+            )
+        except RuntimeError as exc:  # the physics refused an action in the recorded trace
+            return _rejected(payload, [f"physics rejected the recorded trace: {exc}"], reward_tol, state_tol)
         expected_terminal = {
             "status": payload["terminal"]["status"],
             "reward": payload["terminal"]["reward"],
@@ -380,6 +407,37 @@ class ApolloLanderAdapter:
             "steps": observed_result["steps"],
         }
         mismatches = compare_terminal(expected_terminal, observed_terminal, reward_tol=reward_tol)
+        for recorded_key, replayed_key in (("fuel_used", "fuelUsed"), ("fuel_remaining", "fuelRemaining")):
+            recorded_value = payload["terminal"].get(recorded_key)
+            if recorded_value is not None and not (
+                abs(float(recorded_value) - float(observed_result[replayed_key])) <= state_tol
+            ):
+                mismatches.append(
+                    f"terminal.{recorded_key}: recorded {recorded_value}, replay {observed_result[replayed_key]}"
+                )
+        if payload.get("trace_hash") != trace_hash(trace):
+            mismatches.append("trace_hash does not match the recorded actions")
+        if payload.get("controller_hash") != controller_hash(payload["controller"]):
+            mismatches.append("controller_hash does not match the recorded controller")
+        if payload.get("trace_length") != len(trace):
+            mismatches.append("trace_length does not match the recorded actions")
+        # The declared length and hash only describe the array itself, so a re-sealed
+        # edit passes them. Compare with what the physics actually consumed.
+        consumed = len(replayed["frames"])
+        if len(trace) > consumed and observed_result.get("status") != "flying":
+            mismatches.append(
+                f"{len(trace) - consumed} trailing action(s) after the simulation terminated at step {consumed}"
+            )
+        elif consumed == len(trace) and observed_result.get("status") == "flying":
+            mismatches.append(
+                f"truncated trace: {len(trace)} actions end before the simulation terminates "
+                f"(recorded terminal status {payload['terminal']['status']!r})"
+            )
+        if payload["terminal"].get("steps") != len(trace):
+            mismatches.append(
+                f"terminal.steps {payload['terminal'].get('steps')} is inconsistent with "
+                f"{len(trace)} recorded actions"
+            )
         if replayed["frames"]:
             mismatches.extend(
                 compare_observations(
@@ -399,6 +457,21 @@ class ApolloLanderAdapter:
             "reward_tol": reward_tol,
             "state_tol": state_tol,
         }
+
+    def _start_summary(self) -> str:
+        if not self.research_mode:
+            start = standard_start()
+            return (f"Starts: every episode uses the same start: pad {PAD_MID_X - start.x:g} units to the right, "
+                    f"vx {start.vx:g}, vy {start.vy:g}, rotation {start.rotation:g}, fuel {start.fuel:g}.")
+        spec = schedule_spec(self.start_schedule_version)
+        fuel = (f"fuel {spec.fuel[0]:g} to {spec.fuel[1]:g} units" if self.vary_fuel
+                else f"fuel {standard_start().fuel:g} units")
+        return (
+            "Starts vary by episode: the pad center is "
+            f"{-spec.dx_from_pad[1]:g} to {-spec.dx_from_pad[0]:g} units to the right (dx > 0), "
+            f"vx {spec.vx[0]:g} to {spec.vx[1]:g} (moving toward the pad), vy {spec.vy[0]:g} to {spec.vy[1]:g}, "
+            f"rotation {min(spec.rotations):g} to {max(spec.rotations):g} degrees, {fuel}."
+        )
 
     def start_for_seed(self, seed: int) -> dict[str, float]:
         """Public helper for Agent 1 and tests: the start this adapter would use."""
@@ -495,8 +568,7 @@ class ApolloLanderAdapter:
 
         video_path = None
         flight_record_path = None
-        episode_tag = f"ep-{episode_index}" if episode_index is not None else "ep"
-        stem = f"apollo-{_slug(model)}-revision-{revision}-{episode_tag}-seed-{seed}"
+        stem = flight_record_stem(model, revision, episode_index, seed)
         if record and output is not None:
             video_file = output / f"{stem}.mp4"
             write_flight_video(
@@ -593,11 +665,6 @@ def _frame(session: "_Session", observation: Mapping[str, Any], result: Mapping[
     }
 
 
-def _slug(value: str) -> str:
-    cleaned = "".join(character if character.isalnum() or character in "-_" else "-" for character in value)
-    return cleaned or "flight"
-
-
 def _action(
     controller: dict[str, Any],
     observation: Mapping[str, float],
@@ -648,3 +715,33 @@ class _Session:
                 self.process.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+
+
+_REQUIRED_RECORD_FIELDS = ("trace", "terminal", "initial_state", "episode_seed", "controller")
+_REQUIRED_TERMINAL_FIELDS = ("status", "reward", "landed", "crashed", "in_landing_zone", "timed_out", "steps")
+
+
+def _structural_problems(payload: Mapping[str, Any]) -> list[str]:
+    """Reasons a record cannot be replayed at all; reported instead of raised."""
+    problems = [f"record is missing {key!r}" for key in _REQUIRED_RECORD_FIELDS if key not in payload]
+    if problems:
+        return problems
+    if not isinstance(payload["trace"], list) or not all(isinstance(a, Mapping) for a in payload["trace"]):
+        problems.append("trace must be a list of action objects")
+    terminal = payload["terminal"]
+    if not isinstance(terminal, Mapping):
+        return problems + ["terminal must be an object"]
+    problems += [f"terminal is missing {key!r}" for key in _REQUIRED_TERMINAL_FIELDS if key not in terminal]
+    return problems
+
+
+def _rejected(payload: Mapping[str, Any], reasons: list[str], reward_tol: float, state_tol: float) -> dict[str, Any]:
+    return {
+        "matched": False,
+        "mismatches": list(reasons),
+        "trace_hash": payload.get("trace_hash"),
+        "replay_result": None,
+        "expected_result": None,
+        "reward_tol": reward_tol,
+        "state_tol": state_tol,
+    }

@@ -1,0 +1,2273 @@
+{
+  "generated": "2026-10-26 (Mission 012 entries added 2026-10-27; Mission 013 and 014 pointers added 2026-10-27)",
+  "note": "Checksums are SHA-256 of local files under runs/ (gitignored, NOT on GitHub). Lock files and empty SQLite -wal/-shm files are omitted.",
+  "experiments": [
+    {
+      "mission": "006",
+      "prompt": "rewardbench.prompts.v2",
+      "experiment_id": "exp_26eb2593d31e4a72c041",
+      "name": "llmstudy-pilot-openai-gpt54mini-nofeedback-r1",
+      "outcome": "Model returned the schema document instead of a controller; rejected as 'unknown controller policy None'; no episodes flown.",
+      "archived_config": "configs/study/archive/prompt_v2/pilot_no_feedback.yaml",
+      "database": "runs/first-llm-study/pilot/llmstudy-pilot-openai-gpt54mini-nofeedback-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "no_feedback",
+      "session_status": "interrupted",
+      "paid_calls": 1,
+      "total_tokens": 1220,
+      "cost_usd": 0.00258375,
+      "episodes": {
+        "count": 0,
+        "mean_reward": null,
+        "min": null,
+        "max": null,
+        "successes": null,
+        "crashes": null,
+        "truncated_timeouts": null
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/pilot/llmstudy-pilot-openai-gpt54mini-nofeedback-r1.sqlite",
+          "bytes": 139264,
+          "sha256": "17d7a1b80d3710067b35a12e26df348c9c711f0f7cb863cb374c94e219d9726a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/logs/llmstudy-pilot-openai-gpt54mini-nofeedback-r1.report.log",
+          "bytes": 117,
+          "sha256": "7f45d6301aa4cd7e4cfe2d9c8f6fe8a9f5a5e6376411b029efc6549f04ad77db"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/logs/llmstudy-pilot-openai-gpt54mini-nofeedback-r1.run.log",
+          "bytes": 3637,
+          "sha256": "3dc40a404c8c0370dd3e515f7cfc05b05de9bbbf416e0a58d3eca240fe071d7a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/revision_00_call_00.txt",
+          "bytes": 3149,
+          "sha256": "75d9df692dcc278d26eac6c35ea61cfef2848b206145022a28054a0064ae971b"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/revision_01_call_01.txt",
+          "bytes": 4627,
+          "sha256": "2502ffe50503992aea93b2ebd3162049c33cc339d6b79d63c4cc6e68d82f5876"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/preliminary/apollo-lander/improvement_per_dollar.png",
+          "bytes": 34724,
+          "sha256": "88afe27a1cc90caefaa32dd4fd6030ebb9bead63b1919f944f64620c23da3640"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/preliminary/apollo-lander/initial_vs_final.png",
+          "bytes": 27251,
+          "sha256": "74518c13a620385e6dfdeef2e5054d3a1bbabe640ec115886549aad0dcebf9fb"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/preliminary/apollo-lander/invalid_and_crash_rates.png",
+          "bytes": 73923,
+          "sha256": "fdc6495d49f1acffd263c44873755b118e3d508309a1c926c5b77fbce86f75ed"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/preliminary/apollo-lander/landing_success_vs_attempt.png",
+          "bytes": 41212,
+          "sha256": "f7b2872d4a5cd02651a670d04887d202654a0381ba4fa318d8b0b63482706f66"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/preliminary/apollo-lander/reward_vs_revision.png",
+          "bytes": 42031,
+          "sha256": "6d684ae3a4092a56bda95aca327860873f99f2a2ec7e4e4eeddb42a61cf0f30a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/preliminary/apollo-lander/time_to_target.png",
+          "bytes": 51350,
+          "sha256": "e000d56fa6c139d47eb9580c65978004edeaa738f93032539e8cbb60fcb04811"
+        },
+        {
+          "path": "runs/first-llm-study/pilot/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-r1/report.md",
+          "bytes": 5992,
+          "sha256": "d808bc5553cff4b2c38272691998c50bcfb9a0419c56b35067e903893ff9a35d"
+        }
+      ]
+    },
+    {
+      "mission": "008",
+      "prompt": "rewardbench.prompts.v3",
+      "experiment_id": "exp_bcc1e26372179700a53d",
+      "name": "llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1",
+      "outcome": "Valid controller, but a verbatim copy of the prompt's format example (constant thrust 0.5, rotation 0). 8/8 development episodes timed out at 8000 steps; no landings, no crashes.",
+      "archived_config": "configs/study/archive/prompt_v3/pilot_no_feedback.yaml",
+      "database": "runs/first-llm-study/pilot-p3/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "no_feedback",
+      "session_status": "interrupted",
+      "paid_calls": 1,
+      "total_tokens": 1073,
+      "cost_usd": 0.00093225,
+      "episodes": {
+        "count": 8,
+        "mean_reward": -104.56,
+        "min": -106.01078873978851,
+        "max": -102.6715078504129,
+        "successes": 0,
+        "crashes": 0,
+        "truncated_timeouts": 8
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 465720,
+          "sha256": "2af4f22c3b28008190b5e461a000642dae01eed13bbc1c7110b467e468a761c2"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 465720,
+          "sha256": "637f56e523763fcce37511da31fce6417dfe7553146e6fc01644cc92341719ff"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 465719,
+          "sha256": "ab0b259de44b1090ba2068b34e254c30e0703a7353cff64020850ac04bca1fa6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 465719,
+          "sha256": "b76d1097f7b5b991c64d19d7c6368f4ba10d904db570522dab19ad8327282ecd"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 465722,
+          "sha256": "b56530451d33059188027593201b769b3e228b1331677cf7ef70544ddd1b91f0"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 465719,
+          "sha256": "5baf86d443d2d098d94b6b4179063ca6d21f50b2e389ddb7174fe661b958554b"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 465722,
+          "sha256": "336d5e282388aa10246996835078228235568b67245e5e4824d1c459c4246d3b"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/flights/exp_bcc1e26372179700a53d/apollo-gpt-5-4-mini-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 465721,
+          "sha256": "dd4637408b719108f386addb579513fb131c5622c22ae715abd1f9b0c8042091"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1.sqlite",
+          "bytes": 147456,
+          "sha256": "6ae29ba10d375b89eee49824bded8242bd7cdf4d6d1c1768e865bcca929180c8"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/logs/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1.report.log",
+          "bytes": 123,
+          "sha256": "6c1a3be5e244c2e0a5d358d9c125127b946f0c758edd55506d6b0a768d6b16c4"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/logs/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1.run.log",
+          "bytes": 2326,
+          "sha256": "333e355d7700334048422435c72509cc35ba76be84beb9f5c739732090dd7fc2"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/revision_00_call_00.txt",
+          "bytes": 4245,
+          "sha256": "53bb79ec08a712ba38a5f61088482335ce9d463bd49227458acca5e4e663972d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/revision_01_call_01.txt",
+          "bytes": 4310,
+          "sha256": "3cc7955f58c0a2cee66dab770ca6e811323a2aeec75b043337eeb9e0ba041b8a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/preliminary/apollo-lander/improvement_per_dollar.png",
+          "bytes": 74047,
+          "sha256": "00566b3084735530cd8c0241278fdb05b939044dd24a876403080c3c030349f8"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/preliminary/apollo-lander/initial_vs_final.png",
+          "bytes": 42747,
+          "sha256": "2f25a54a718cf0f3ff6595d53a602aa1ae93c02b7e500e80c71b2b12494d5137"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/preliminary/apollo-lander/invalid_and_crash_rates.png",
+          "bytes": 73652,
+          "sha256": "e0647ace66e74f9754fc83e5215811367833d8769ed2bb3551c48a932a3eff18"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/preliminary/apollo-lander/landing_success_vs_attempt.png",
+          "bytes": 54196,
+          "sha256": "c458c66d6a0185bc5f374ed0ad4435542307b4d2b43ad5175a603d194799a408"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/preliminary/apollo-lander/reward_vs_revision.png",
+          "bytes": 54836,
+          "sha256": "a02bb308014cc1ffa9a5e7ce73fc43417104f39520ad5c183005c911b4d33031"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/preliminary/apollo-lander/time_to_target.png",
+          "bytes": 48078,
+          "sha256": "59bd75eaa3a7f59690ea9f5fc694e7ad05a36562c7ab0f644f72eb92e21a5351"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p3/reports/llmstudy-pilot-openai-gpt54mini-nofeedback-p3-r1/report.md",
+          "bytes": 6018,
+          "sha256": "613bdaf0eb1424684f805728f219af5d8cedbc364b14319343949deee96cb1af"
+        }
+      ]
+    },
+    {
+      "mission": "010",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V2_PROTOCOL.md (first_llm_study.v2, pilot tier)",
+      "experiment_id": "exp_ffa3fae153ea49e5284e",
+      "name": "llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1",
+      "outcome": "r0 mean -39.47 (3 gentle, 5 crash, 0 timeout); r1 mean +57.09 (7 gentle, 1 crash, 0 timeout); r2 mean +79.93 (8 gentle, 0 crash, 0 timeout); r3 mean +79.39 (8 gentle, 0 crash, 0 timeout)",
+      "config": "configs/study/pilot_no_feedback.yaml",
+      "database": "runs/first-llm-study/pilot-p4/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "no_feedback",
+      "session_status": "completed",
+      "paid_calls": 4,
+      "total_tokens": 10493,
+      "cost_usd": 0.0104685,
+      "episodes": {
+        "count": 32,
+        "mean_reward": 44.234,
+        "min": -116.67576925888446,
+        "max": 86.52293336370647,
+        "successes": 26,
+        "crashes": 6,
+        "truncated_timeouts": 0
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/pilot-p4/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1.sqlite",
+          "bytes": 192512,
+          "sha256": "a3fd551a1f4b69e788bde3a6beae5110d1a44e2f42eedabf49757dd555456801"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/logs/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1.autopilot.log",
+          "bytes": 8164,
+          "sha256": "722900a0b67ddac5341781ec5161f397d447e62299c50470a094bbf5258fd2bb"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_00_call_00.txt",
+          "bytes": 9081,
+          "sha256": "a672175579e3a07efdc3ecb2c87f6f9742a80a18c077044feaf015add8707a93"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_01_call_00.txt",
+          "bytes": 9517,
+          "sha256": "d550659f16713928ffcf153b43bd6ca660105270b68b88fc8082dffb8a5454b6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_01_call_01.txt",
+          "bytes": 9517,
+          "sha256": "d550659f16713928ffcf153b43bd6ca660105270b68b88fc8082dffb8a5454b6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_02_call_00.txt",
+          "bytes": 10016,
+          "sha256": "5cf6c92c9ad298894aa22b9643e31ad1128639c6c9d9afedebdc709a593781c6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_02_call_01.txt",
+          "bytes": 10016,
+          "sha256": "5cf6c92c9ad298894aa22b9643e31ad1128639c6c9d9afedebdc709a593781c6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_03_call_00.txt",
+          "bytes": 10518,
+          "sha256": "3a3e6b8e973f5a9900c481fc3c0a68b20d1e715aa20347b0724e440f686b3e2d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-nofeedback-p4-r1/revision_03_call_01.txt",
+          "bytes": 10518,
+          "sha256": "3a3e6b8e973f5a9900c481fc3c0a68b20d1e715aa20347b0724e440f686b3e2d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 300571,
+          "sha256": "0aefa414b968d11a7043a2e940395352d8577567b0521978ec0683a7adb83beb"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 284781,
+          "sha256": "b2321141f081cd0bef6e7a82a679e4e214a18619dca4a981d4bd4e37a7758980"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 227369,
+          "sha256": "93aa22a202671d02965320faa516bf75b5356cb337cb3cf8699fa0f51123748f"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 259572,
+          "sha256": "0583ab70b588cd644d6bcefae1af03b1052c77571dc4fbdff0ec50367d81513a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 319391,
+          "sha256": "a549d296759e122d8201658abf987d07b47f67b99db2f869214fd90f4b4dd92c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 246278,
+          "sha256": "8173c25afbd35e1bfea39726b69ef8f62e8723ab6463906ebd9c3bfb94d00935"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 259362,
+          "sha256": "720d5e352ed8748150c71ff402e2aa47a279f1efc0051834a96804dc113d1f6e"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 292942,
+          "sha256": "22a94475243cde771878227bb196f11240891cf9fc12f690c99e3f9341d4836e"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 477376,
+          "sha256": "1c1646a1bf2527e6915670aea46ebbb2b159c618a8eab235c2f0936c7d8eb093"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 340500,
+          "sha256": "635fdb64d854bc68e601f4b8a33106a6dbfb73b6b37bc68cbf681e3182b27db8"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 294811,
+          "sha256": "cadf33e0c44888afd9c7b6607061ae2081372542b840872600d0f64db5734c12"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 337614,
+          "sha256": "58127dca25f74dc898f120f1ae82b1d9ad0a030544894519bc22b456bec800ca"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 439193,
+          "sha256": "1c5272a41d88eed8bbd5afc88b1d23ada85ba5d17167615c746536edbbcb3182"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 327373,
+          "sha256": "32c79d27ccacc44786cba2847a980d2bfc3baac77c8c24b2aaa1857660fda2cd"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 336867,
+          "sha256": "07144d32871c07eb598f1cadfc8b918f8964e7f013bcc0665a668b1583225710"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 369194,
+          "sha256": "15c71daf9962b26527afa7d96ca144060cf38d5e8b6fe79e172cf8f9e20124ee"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 532146,
+          "sha256": "2b694aebd02ffa11d5c6f1c0e4970ff04e1aa30129f482d3d91e99377a3eb717"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 423565,
+          "sha256": "d8e3e798432500e90eec3265724eb19e6c5d40b1bbdb75779b93c22b0858effc"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 347412,
+          "sha256": "2dba6ae6fa33068287590b54a0fc7dc1436f965c74be10acac3b6e69980148b1"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 395612,
+          "sha256": "69aae906f8f605d82f200676f33d1a7adaa45d7ca02468d2ed80bd8454446523"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 491540,
+          "sha256": "692d6ae6993bab6c03595cd2950aa2f84d82d783aeeb1cf2cff42f3b2d121d9e"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 380428,
+          "sha256": "c728c3d60d49b211c45b1aac69a5eabfe0b1448fc03b2bbc38c3c1c045796385"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 391729,
+          "sha256": "b096e6d9965284f288566d50d81a4ef977c8db1098b99da4b14204632f3cd657"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 430710,
+          "sha256": "cd49d0639308d4c08e58536334f923dac6609c9099f9859eb15242d1c1317783"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 465552,
+          "sha256": "02eeb3792891b4f8078de3ae38b474099302867baf4c83b81235b4dee45bff2c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 381866,
+          "sha256": "fa32dbe171078accd23438eb8a48fe4550eef1a3db181711a2286d91ed378af2"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 359856,
+          "sha256": "f3b46ec7485c6146d8351a6ad0ffa619bde49fa4d10b566915e470c27941cd4f"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 388113,
+          "sha256": "486c64371e4077df7a91c5896f7fba01c346862e6d7d72602ab6c8ec55fd0d4f"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 434549,
+          "sha256": "6b0dc13ba74d8471b9f135c1606a18dedfa5a84249c0513f662700d9e176a9d0"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 375969,
+          "sha256": "5e3b317f1ee4de8f011299f5e74c88117e1d7470d11f58b8c07456cece2c430e"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 392897,
+          "sha256": "311883e6a35116baf9012d9de79bebf7bf3e4d723b5509ed61788d78f9c5c874"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_ffa3fae153ea49e5284e/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 391092,
+          "sha256": "9953ce16b3d287075c06de846bab75fa194516c440aad2bb7141d08bfb4ab69b"
+        }
+      ]
+    },
+    {
+      "mission": "010",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V2_PROTOCOL.md (first_llm_study.v2, pilot tier)",
+      "experiment_id": "exp_42eb966934fd53052f36",
+      "name": "llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1",
+      "outcome": "r0 mean -51.75 (0 gentle, 0 crash, 8 timeout); r1 mean -51.28 (0 gentle, 0 crash, 8 timeout); r2 mean -51.15 (0 gentle, 0 crash, 8 timeout); r3 mean -50.92 (0 gentle, 0 crash, 8 timeout)",
+      "config": "configs/study/pilot_reward_only.yaml",
+      "database": "runs/first-llm-study/pilot-p4/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "reward_only",
+      "session_status": "completed",
+      "paid_calls": 4,
+      "total_tokens": 11220,
+      "cost_usd": 0.0110175,
+      "episodes": {
+        "count": 32,
+        "mean_reward": -51.275,
+        "min": -53.11563419208566,
+        "max": -49.88735879078113,
+        "successes": 0,
+        "crashes": 0,
+        "truncated_timeouts": 32
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/pilot-p4/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1.sqlite",
+          "bytes": 188416,
+          "sha256": "49ab3850d168a3cf53f8670eb72fd7b5be6a53c43da9202c848fec167380dcf8"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/logs/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1.autopilot.log",
+          "bytes": 8174,
+          "sha256": "152d6b397949842531dabaa6723bb6707dab9cfc174bc9f0ccf568fafd0d2d19"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_00_call_00.txt",
+          "bytes": 9145,
+          "sha256": "034f74fafce523bf602921e1f43925f36fddb5b17b79b1ac833c8a4ce9b3348b"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_01_call_00.txt",
+          "bytes": 9899,
+          "sha256": "6015354058ab46301995bb0885d6d94822ef404900bbe1c2a842876b83784271"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_01_call_01.txt",
+          "bytes": 9899,
+          "sha256": "6015354058ab46301995bb0885d6d94822ef404900bbe1c2a842876b83784271"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_02_call_00.txt",
+          "bytes": 10721,
+          "sha256": "af2fe6a8f247faf8c8fc61d6d8a05965dc4e50362343f0fbb88093b484bf6c74"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_02_call_01.txt",
+          "bytes": 10721,
+          "sha256": "af2fe6a8f247faf8c8fc61d6d8a05965dc4e50362343f0fbb88093b484bf6c74"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_03_call_00.txt",
+          "bytes": 11537,
+          "sha256": "e39cca682893669cb33cd2a01a5eccf004706bb4eb442828a9ffb66f15e22bce"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-rewardonly-p4-r1/revision_03_call_01.txt",
+          "bytes": 11537,
+          "sha256": "e39cca682893669cb33cd2a01a5eccf004706bb4eb442828a9ffb66f15e22bce"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 592987,
+          "sha256": "de0967dc7cb63b0ad144fee10ba34ebeae96c63ea0608e58c5c7d6f0634c7c13"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 591296,
+          "sha256": "56307e77df5998f4eff495df9c2c8a23adbd887a6b2db30adc7eb091247c7268"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 592531,
+          "sha256": "7bf014aaa40c6248619180dec85e1031e69d011b96b7350b001db6c81c635179"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 593117,
+          "sha256": "23ca62a8d5943481866c9ff84c65faf489919b8a0b0110ac6e7f90c7e64e5f63"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 591420,
+          "sha256": "5344a4354b478c683ca70321f26b6f113a503403b28c47ea7abfd3314ee45bd6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 593322,
+          "sha256": "2b7318debbca2230eee1b22b89a875e57fbdfbf3438ca8e35cb5085073d612cc"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 592384,
+          "sha256": "dbe231e113fae1c40f8c2bd6bd96b4cebbc7fd873e3f1c9ac0fcab5b90573867"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 592866,
+          "sha256": "c6efe31343b1157716e3bbd2ff4723a9e87a5e20dbc83f601fe3f31d9bd092e7"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 592856,
+          "sha256": "5e61689b887a1331961e6dc3be330c883848a753719e85c0063de958ee7986a6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 591306,
+          "sha256": "d8c3a8cf12997809b103bc5ecd64e89a88ba4f368a721677cf185881770deecb"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 593812,
+          "sha256": "8083da6079f9a320e96ccda47b8b4c49addf26abbd8fe062357151aefe4b9c16"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 594184,
+          "sha256": "824ac810b90344fd6a3bcc24faf592b912a5662841604f96cc6c96ea62dc6e47"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 591503,
+          "sha256": "b7df56eb8bba1d6ebbfa47d02ff46cabc86139cab9ec4d74b545cf21bf0b0d9c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 594498,
+          "sha256": "c1b71d3d4a7e00f97bead5483add6437d209599360923d52c37b4724983d9aeb"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 593518,
+          "sha256": "93a9a418e6f986bae8776f5fbbff66564eec3522fe1152a558e08b38e99ae935"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 594145,
+          "sha256": "d7c228c3f5bf2a700225c629eae747e8364a58e6f2b30bb8408011bc73c44dde"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 585276,
+          "sha256": "35ca2efb9034e0978b033584a4880ca953b2bb8a9d283131830d27430cd4cf83"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 585947,
+          "sha256": "847db643451eeedb89ea11afd4b9381d5e28ced576c71be96a1749ab7a074f2b"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 589658,
+          "sha256": "c8616ff745c2367e38b80a4abf5f4eb1e4e3661b8b0105ebe9d4552143fe4c7d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 589439,
+          "sha256": "f8e016333a8b68812d1db37610ec1deef9ff6a00c90e6d507650af540906a9ff"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 584699,
+          "sha256": "6d79ffaf87981e6e31caa5af36bfeaf22f793776c658b9514a4bd620b59a6074"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 588657,
+          "sha256": "5aaddac8d6755ea433d0eef509f4656ccbfa72fd37aa7e1d5835ecc87eef4433"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 588380,
+          "sha256": "9818007e7980d431145826c2f36ab205c66f3c43e5910ef28528c7b1f70516c6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 588308,
+          "sha256": "5ce491d4eae5ed4a84f24feec793312d9bc05b2fd4b19a89b3aba65d0abb5425"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 586532,
+          "sha256": "11622971762bacb9d26e288cd7519093ade089a4f221752e97bc53d338e4c82c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 585300,
+          "sha256": "7179b1f8907a9fbb34181eb274844a4b64ef01875d7cecb4d7a8b9f3447b0edf"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 592648,
+          "sha256": "f94ccdf312f1b34c529f1f96fb74fb7a50e00a34fbe935d13cbab0adbd63d484"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 593363,
+          "sha256": "870fe48ecab6a4656aaef09ebe1e4dbfc2b527e3c90788cf590217d0efd792ed"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 585574,
+          "sha256": "0ac0fccf8d3ee8b9abf0209657444c0738c3a5f3716840e77dfd60e65af87472"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 590601,
+          "sha256": "9d1e3e8914e2b895755d3cd2cea4b4ef887b35a76c0d223f3a99cb1832a100ac"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 591967,
+          "sha256": "63f960ae7538db788ffb745646aa2d499101f0de6444203e3cc72259853c24c8"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_42eb966934fd53052f36/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 588289,
+          "sha256": "a5973aa3a5f9847ebcfe6b56e0d9da2d534cf71a34404a912724c42f2621154f"
+        }
+      ]
+    },
+    {
+      "mission": "010",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V2_PROTOCOL.md (first_llm_study.v2, pilot tier)",
+      "experiment_id": "exp_424436e7f1700e3e7cfa",
+      "name": "llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1",
+      "outcome": "r0 mean +80.72 (8 gentle, 0 crash, 0 timeout); r1 mean +79.39 (8 gentle, 0 crash, 0 timeout); r2 mean +77.86 (8 gentle, 0 crash, 0 timeout); r3 mean +76.16 (8 gentle, 0 crash, 0 timeout)",
+      "config": "configs/study/pilot_numerical_reward.yaml",
+      "database": "runs/first-llm-study/pilot-p4/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "numerical_reward",
+      "session_status": "completed",
+      "paid_calls": 4,
+      "total_tokens": 20065,
+      "cost_usd": 0.01764375,
+      "episodes": {
+        "count": 32,
+        "mean_reward": 78.53,
+        "min": 74.6905667547734,
+        "max": 82.22055918097794,
+        "successes": 32,
+        "crashes": 0,
+        "truncated_timeouts": 0
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/pilot-p4/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1.sqlite",
+          "bytes": 192512,
+          "sha256": "286ab90af38b7679c81cc1e2fa740d17939f74faf65a405b254da1153032a60c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/logs/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1.autopilot.log",
+          "bytes": 8264,
+          "sha256": "0f8b868bfed32e7fd25813599a3e63c4520709bf2517b01a3c8dde827946a594"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_00_call_00.txt",
+          "bytes": 9145,
+          "sha256": "d73f83e3e152407285fee6f85176d3d960dabca77b4183c53e46aa723545d32a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_01_call_00.txt",
+          "bytes": 13955,
+          "sha256": "afb467eaf69608bfc9df0027c9b232fa63d2c0bb1ef8e5d3b910d5656ccc6721"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_01_call_01.txt",
+          "bytes": 13955,
+          "sha256": "afb467eaf69608bfc9df0027c9b232fa63d2c0bb1ef8e5d3b910d5656ccc6721"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_02_call_00.txt",
+          "bytes": 18796,
+          "sha256": "0f62d0735a55fd01e77058dab29066c1242693ee638aa601a1a04c15abee9e9d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_02_call_01.txt",
+          "bytes": 18796,
+          "sha256": "0f62d0735a55fd01e77058dab29066c1242693ee638aa601a1a04c15abee9e9d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_03_call_00.txt",
+          "bytes": 23674,
+          "sha256": "a143daf14aa1cd588e4977823dc5dca91eeb4ac6f592e80c4c1502a89f0a7c5c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/prompts/llmstudy-pilot-openai-gpt54mini-numericalreward-p4-r1/revision_03_call_01.txt",
+          "bytes": 23674,
+          "sha256": "a143daf14aa1cd588e4977823dc5dca91eeb4ac6f592e80c4c1502a89f0a7c5c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 449300,
+          "sha256": "5bc17ac67fecc63a9fa36b167ce4dbce0c3059f02bd95a1a35e57db506d223d3"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 399644,
+          "sha256": "ba5ba6f05a9c075daa11d4585326fa2d53b28c48b6bbcfcd2283ae3dfe0c1530"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 361344,
+          "sha256": "62e646573b48d748f51c40e5b4835e7f555d74c84d5923653ab6873b6af0e1a5"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 402460,
+          "sha256": "001d6cc07a98c4213094e3a3202a8979b6de26237579369c5a4480871ac93133"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 434716,
+          "sha256": "733a7e9e9df5c56a54fcfe47a182547fee12a4cc8e03790c795957f344b69e6c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 382450,
+          "sha256": "fb9e56752aea3822a9327c29903d3e51f8e9f84618a4e5fe40f11d883c45e326"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 391303,
+          "sha256": "d8918d06d945a6a418db1c58999aa48bec0fbd3fe5ef681591aa0c0e1548c153"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 428149,
+          "sha256": "ce8e352d08af987051050c34d93415dcdda9d279c55b031f939f0482ece87e70"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 489131,
+          "sha256": "e40cb4fb624926b5d2f4dd2f0b3b4c65d0aa15067f4ae136a4ba01f02c99cf00"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 420895,
+          "sha256": "dc08e8c5fa66fb3804982950b692c074a95d7431b540dff29df1dec287e0f44c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 399804,
+          "sha256": "1f190c83367b6ebac20b86c04b2eef2f50addf989ade92e1215c2732bcbe6844"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 450154,
+          "sha256": "0f79a30c9321e620dbc6741e606fe7c9cf32d0c8f3bc8f1ed2ee24d202fb9269"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 463840,
+          "sha256": "fb0c3b93c612a230fd3ba3187b397fbae786ad93f55fd17d6035166a12f47c3c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 417560,
+          "sha256": "6390cc13adad13ad58491084f98ea2cd0eecad791dcd6f5c2b40625c0ed9ca7d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 423151,
+          "sha256": "557daece74e1936b57575ec847895fcb6157b9a1d6a9d449fbc6b83b5c1052fe"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 453451,
+          "sha256": "8e6344c628c432ca65fe247a20a167f00814ece278a274453e85e01442fe7a12"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 525818,
+          "sha256": "205c121f9d89aefcb6172d392dde78d6b8d3eb301617febd3279684eb45aed46"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 453246,
+          "sha256": "a5cb71fc35b675513a390a83a7cb6c4b7736fd6a9e937aac4a1358b83b980021"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 438876,
+          "sha256": "fd62871460ff832143f5ecceb02fd1d6e32a1be351ebc2654483c13a1cac5b28"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 484778,
+          "sha256": "4fa634bd6547f2c7e22d97f229a7eeb51c2ea99fbaafd50d2a88d6b9ac03999a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 510145,
+          "sha256": "c9e1d41caa3fe137b3680bcd9fb373294ddebfa643f129ea2f689085ff01b20d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 445316,
+          "sha256": "a27a04bea9bc78ae8ec1fece6e321538f17630395d1b69f41433f6c4a6dcab9a"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 465998,
+          "sha256": "8a9b426b11f5f9e82c0131186fc8607aeba54dd5da96f279da165f95135ea4e5"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 488526,
+          "sha256": "ba41b06bd5f72f7e77b4383623ddc8fa4595919e7871a122b1fece6cc99d969d"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 573316,
+          "sha256": "52be15a696ce3afbaed4d94a0af665b654617a3d852e3f8382a28854b3aedc94"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 488658,
+          "sha256": "0a28983d6042f0a77191b16a439a3b9cf7ee2ab3d8b45349275dc498c3c9f8eb"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 460157,
+          "sha256": "025ea7d698bc1dca999a584c04731c7f452317e853a551a5c299a9d8b34001d8"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 510615,
+          "sha256": "be05e4539c8dfee86d49a716ed6821a399ad211ed42d3b484fe7ec8783f88f21"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 558746,
+          "sha256": "882c0b738f39139f83e122e72cc0e272bb3108af55a177fc71795564c855e451"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 472813,
+          "sha256": "aa33a4cc61566b1d63ef1e5245d60fd226fb3b8a4686118050fbe1aab92713d6"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 509711,
+          "sha256": "3142ba1d152376b9f8104ccbf67a2bc1d011d1ad97b00c0f9b16a3a67a5b9d2c"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/flights/exp_424436e7f1700e3e7cfa/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 526906,
+          "sha256": "fc38b8f2785a3939e1f1ee129bee363ed74baa4d7a54ae9d0f2980c989bf2563"
+        },
+        {
+          "path": "runs/first-llm-study/pilot-p4/autopilot.jsonl",
+          "bytes": 5736,
+          "sha256": "1a1a4060685373b2d5992f993323a1c003bd19e5c44cd42277ebee509df5deb6"
+        }
+      ]
+    },
+    {
+      "mission": "012",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V3_PROTOCOL.md (feedback_study.v3, pilot tier)",
+      "experiment_id": "exp_d8f116d06e1c9ebd5ec9",
+      "name": "llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1",
+      "block": "crash1-r1",
+      "outcome": "r0 mean -109.52 (0 landed, 8 crash, 0 timeout; fixed start, free); r1 mean +87.73 (8 landed, 0 crash, 0 timeout; paid); r2 mean +87.07 (8 landed, 0 crash, 0 timeout; paid); r3 mean +86.58 (8 landed, 0 crash, 0 timeout; paid)",
+      "config": "configs/study_v3/pilot_crash1_r1_no_feedback.yaml",
+      "database": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "no_feedback",
+      "session_status": "completed",
+      "paid_calls": 3,
+      "total_tokens": 8142,
+      "cost_usd": 0.008064,
+      "episodes": {
+        "count": 32,
+        "mean_reward": 37.97,
+        "min": -111.7936623479806,
+        "max": 90.09882481087398,
+        "successes": 24,
+        "crashes": 8,
+        "truncated_timeouts": 0
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1.sqlite",
+          "bytes": 188416,
+          "sha256": "592e5f2f64598129e6c81dc2737e45b9251093764f42304e0af784f441d6c3c8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/logs/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1.autopilot.log",
+          "bytes": 6187,
+          "sha256": "119473f5fa1e41b355e5851f0c2c9ef4e6d98293c75e8ef66a196899f702b151"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1/revision_01_call_00.txt",
+          "bytes": 9528,
+          "sha256": "13733614f0a5a8621d3a8d6b722096f209684600d9c7077d976c0f75035377ff"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1/revision_02_call_00.txt",
+          "bytes": 10029,
+          "sha256": "8ff2015700d295355a7e10f823c4a31d5f84481bcf10aaac7a7d4f4896257cad"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1/revision_02_call_01.txt",
+          "bytes": 10029,
+          "sha256": "8ff2015700d295355a7e10f823c4a31d5f84481bcf10aaac7a7d4f4896257cad"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1/revision_03_call_00.txt",
+          "bytes": 10535,
+          "sha256": "cdc17cf93c1016048ff814ac67ef34024c39702917b409b71418f51f70b2d097"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-crash1-r1/revision_03_call_01.txt",
+          "bytes": 10535,
+          "sha256": "cdc17cf93c1016048ff814ac67ef34024c39702917b409b71418f51f70b2d097"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 248346,
+          "sha256": "c6d36a36f18d9b06a1f1f55ca9f7ef040577a674dcc92261258776159d375dd9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 256539,
+          "sha256": "ffd6567c6db0f5dc55bd88d008e42a048d9595c75d802bc2db75a39b11ead4b8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 207586,
+          "sha256": "7457e6b8d051f9971da50fdefe8e65c4a2bbfa256419dac4a70a0713248ec827"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 292680,
+          "sha256": "bd3db6c23a8b87a7ede93240f35a771bda4fa4585c6d861fe39be31fe0f810a4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 252134,
+          "sha256": "7bc89eca303d5612ec2f9d114bac6d51ab578a03ee81c2fc547a1d9d49615bed"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 265256,
+          "sha256": "6fbc6786834ed2803fdecc3abd627ea781365af848e8c2307caa8dcda4ceec65"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 304162,
+          "sha256": "7a2f454062e7f44c327f700b4cf2dbe79d682b2428e7af11e2a9fda130d374b5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-fixed-start-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 274966,
+          "sha256": "463e6df972a6382449a7807195e92851647fd5fda25d158cad1601bd1e055e1b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 281670,
+          "sha256": "9563a41b96d3e2e14eddc265dde43788053442281e7d329cbcd7bdc12829241d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 275981,
+          "sha256": "91a662978d48e735e01789d0d12c3df7e682a93c1e3b2b129a230976dda4c5d1"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 325485,
+          "sha256": "d2a703af1628b65f5e33c6bdb97cd27915035d58fd9e5182426df66ff6a60e47"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 349211,
+          "sha256": "f0706e7e60f67300c60658d02d79f3bb653616ad3b43e27040802dc4ed4efcac"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 289968,
+          "sha256": "4a0d4c802b0bc77b33293658c9db6a2b129ac68efc785cb904185beb937e7acc"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 313659,
+          "sha256": "11bd3daec9d0eae0949c84eaf748f80d191afa425cab00e65e493f13ef96d29a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 360715,
+          "sha256": "2101fae8b5408e127d8aa1d9f69ff4e8fede768e78e21305f6266a1f20c6d6db"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 306282,
+          "sha256": "8ee952e66956a727c6daabbb8275661eeefd22f0bcbd0752c52fab6b5e5c2d4e"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 288636,
+          "sha256": "d100bbd4b1f3d72cfe5f72f278180f3dae428cd994cab1fb29ff205e68f0bf64"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 282946,
+          "sha256": "9b7718d9b655275fb071187c2c64c679f4bb5c7c2a603523843ffd218fe5b8d3"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 345430,
+          "sha256": "60ae7978aaef360e3c6a68d7b2cae13d2c9c6ebc85d4e62602405e9610d70d5c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 368090,
+          "sha256": "ef14f899031674270f891597cd95aa4cd6b7fd00b7e82563d41dc48ecfd2ae10"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 312643,
+          "sha256": "32ada4500c4d4cfe7dc454bbec50e84374f848599a2f659976627343eca2df0f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 325560,
+          "sha256": "ab46eddd494627b567d83aa340fc3ca8aa506f1655f88c4e777b1faa5ff54df2"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 381767,
+          "sha256": "05f305db284f52cefbc721547e46a20aa6327ade21545debf4d608c6d07811e4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 289215,
+          "sha256": "2b18d6d7439cae97474a2d8509410bdf6553d33cb2328a4befd9648de1d2d0d8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 316972,
+          "sha256": "54030fc45329bbeafb26d0be9351a96a15799e90446851add6a6e0349a5fbacb"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 293499,
+          "sha256": "92ffd8fc2c399a3bec13682450b73b9da847ce7f589df9ccdd04b10f3be00eda"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 365089,
+          "sha256": "090eb0418a68f7d8a94231736087c505e3e542bcce1cd2ed1ea6a0ea6349f5ef"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 357770,
+          "sha256": "390f99668aafa3a7fb6f6d2645a8fa1aec41f4c2c4b53704ad3f4b590ba94171"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 328999,
+          "sha256": "3846c3da86dcc72b1c3752f895ca9b2cb1d97a13e6376b81b7b9bc00a21d920b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 310380,
+          "sha256": "a41cc2fac2daf2764d5649d99b3b8255722a18323cdcee1d1adc166e2a8cb341"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 371583,
+          "sha256": "faea43c31858a612c8fc3ca8c19865cb46583b769e7c6b39d2f4de23515174c5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_d8f116d06e1c9ebd5ec9/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 301510,
+          "sha256": "53090a4fbd4547df63b6b7e51f0c8642691cc57c079b273f64d235a8a523d25b"
+        }
+      ]
+    },
+    {
+      "mission": "012",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V3_PROTOCOL.md (feedback_study.v3, pilot tier)",
+      "experiment_id": "exp_aa09ee065a9bc549d7dd",
+      "name": "llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1",
+      "block": "timeout1-r1",
+      "outcome": "r0 mean -65.07 (0 landed, 0 crash, 8 timeout; fixed start, free); r1 mean -65.11 (0 landed, 0 crash, 8 timeout; paid); r2 mean -63.36 (0 landed, 0 crash, 8 timeout; paid); r3 invalid (vy_gain must be between 0.0 and 40.0; paid, not flown)",
+      "config": "configs/study_v3/pilot_timeout1_r1_no_feedback.yaml",
+      "database": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "no_feedback",
+      "session_status": "completed",
+      "paid_calls": 3,
+      "total_tokens": 8133,
+      "cost_usd": 0.008057249999999998,
+      "episodes": {
+        "count": 24,
+        "mean_reward": -64.51,
+        "min": -68.12549406899927,
+        "max": -61.59573598415802,
+        "successes": 0,
+        "crashes": 0,
+        "truncated_timeouts": 24
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1.sqlite",
+          "bytes": 180224,
+          "sha256": "209446a735f7aa22d9e59032c59e6e7fbe001e71479fef1cc00ec831edefada7"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/logs/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1.autopilot.log",
+          "bytes": 6217,
+          "sha256": "084c8c026693e3793fc6f52e72187372c9043741f4eac4a76ac0ca524a926116"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1/revision_01_call_00.txt",
+          "bytes": 9526,
+          "sha256": "31e06eaf665fd3ff728f11b8f15570084da81f772079d62f60d8def3c14d85cc"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1/revision_02_call_00.txt",
+          "bytes": 10030,
+          "sha256": "a0e5500fbaf7de354fe9c995335dad3a66851367d4c3217fd798940319b272bd"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1/revision_02_call_01.txt",
+          "bytes": 10030,
+          "sha256": "a0e5500fbaf7de354fe9c995335dad3a66851367d4c3217fd798940319b272bd"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1/revision_03_call_00.txt",
+          "bytes": 10534,
+          "sha256": "636642b391db661510ca3d9cc8b99c66d4c0e097ed8f47da1bef66d07e173c77"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-nofeedback-p4-timeout1-r1/revision_03_call_01.txt",
+          "bytes": 10534,
+          "sha256": "636642b391db661510ca3d9cc8b99c66d4c0e097ed8f47da1bef66d07e173c77"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 523642,
+          "sha256": "ff9272a0041dd46cca1844ef4ffbe913d90c704512878c465fe1ffe46a5a8f19"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 527175,
+          "sha256": "66fd10d86fc391417ed0eb74d444179c13877e01ab78b7a2dcf0875deeb6f441"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 552867,
+          "sha256": "b87ac9fedc6e6b8915a2249e31c6cae3f12db4e46e0ab8419c198394f339eff5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 555382,
+          "sha256": "b09cb7ff36e3ac422dd7443b91a4c5ddb171df6a13cca5f9e9fa93eaf6b113be"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 528152,
+          "sha256": "54ac674ab39f62ac2058d6b4b9963a47e7c73593d1f3fb294de30352267d749d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 536077,
+          "sha256": "49583d39c058829d6d0417776b131c595438173a084ca62a9f73c7fd0690bcfe"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 549777,
+          "sha256": "9abfee6a5be76412749f2df19ff1934d53b273924a03957c3b06e5c0f222a4e8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-fixed-start-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 539509,
+          "sha256": "b534feeb4ac21ec2c3faf1fd89f95008606fb02a320cf0cc961bc856590a24a5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 526549,
+          "sha256": "ee0291a563a311e5255c6d367ef52cc5b429046ece25b0584749825c7c4509af"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 530778,
+          "sha256": "c8d08384797302f25c68042f8822aff802344cea33e489d630e1dfb9a6e6642a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 555964,
+          "sha256": "df68c07d433d2617ea61fe96bb040644f14b173eff050a9fbf5d972587b95f78"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 555617,
+          "sha256": "3791a55f623f8899db9c1173fc65050d9983c4263aedddec162556baa806ae94"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 530668,
+          "sha256": "309b37ae114adcee14c9e954eacf9f40851ac1901763fcb149434b9ecb448c26"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 538807,
+          "sha256": "a910c04fd4cb5f39d405d4b308df276c9763150dc97de9b1c68d23cb11826626"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 551083,
+          "sha256": "49206cc8ce13cc29cebca217a6c18b9d00691b1e83289396c7aeaedf2d95343e"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 540034,
+          "sha256": "4be4c70249f3378813316cd95a9622b8239e4879a8fa43832dce7ba2ec323c56"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 558830,
+          "sha256": "c8f8c50929fbc534efdca3061c15b84abffc26872e1a504503d3daee91d1a8bc"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 556877,
+          "sha256": "bff2471855ad3aefd720309d5cbb38b97fa8c1945934767184f00a47fcb73c60"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 575583,
+          "sha256": "a9ccae0ffd15f9f8c7b196443e2eb5caf3b3c846cc2def39015b2858137ddd44"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 575221,
+          "sha256": "e8e1b3bb0d32eb928a4270adaa8984d1d1b85993d898494da18f52b535925905"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 559897,
+          "sha256": "f826d577d49ac0af5fb5793f7bf76ba786a38aa516913e52e7337c2f7504ca24"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 565004,
+          "sha256": "737132eb7178b854342a02090ab3e4ae204a1aa1270d40c0339dcd152c41e1f0"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 572867,
+          "sha256": "1d73b073a52eedfe24fdc256ff2cdaea5ef3dc5fb8fd20b5e25d23969260200a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_aa09ee065a9bc549d7dd/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 564047,
+          "sha256": "c78db2d620b56c762b856079bf4a37fb7badd0c3ac218000b23cd3f0e5649311"
+        }
+      ]
+    },
+    {
+      "mission": "012",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V3_PROTOCOL.md (feedback_study.v3, pilot tier)",
+      "experiment_id": "exp_e8c468de12f59d6a5909",
+      "name": "llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1",
+      "block": "crash1-r1",
+      "outcome": "r0 mean -109.52 (0 landed, 8 crash, 0 timeout; fixed start, free); r1 mean +87.82 (8 landed, 0 crash, 0 timeout; paid); r2 mean +85.71 (8 landed, 0 crash, 0 timeout; paid); r3 mean +85.71 (8 landed, 0 crash, 0 timeout; paid)",
+      "config": "configs/study_v3/pilot_crash1_r1_numerical_reward.yaml",
+      "database": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "numerical_reward",
+      "session_status": "completed",
+      "paid_calls": 3,
+      "total_tokens": 17695,
+      "cost_usd": 0.01522875,
+      "episodes": {
+        "count": 32,
+        "mean_reward": 37.43,
+        "min": -111.7936623479806,
+        "max": 89.45016238332578,
+        "successes": 24,
+        "crashes": 8,
+        "truncated_timeouts": 0
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1.sqlite",
+          "bytes": 188416,
+          "sha256": "294f180fa59bb5df53dae6fa34409ff6887f22a73ea5cfb9538a7e2c2559bb94"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/logs/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1.autopilot.log",
+          "bytes": 6254,
+          "sha256": "c5b9e405e1d4331c44b4f9fcafe5ddee301464c6d93330d3376134bd9e3b84ff"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1/revision_01_call_00.txt",
+          "bytes": 13962,
+          "sha256": "49753d1c5517775de7a642e11604027ac1668a15ce4e8e632179805608dfce43"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1/revision_02_call_00.txt",
+          "bytes": 18834,
+          "sha256": "4740e5e897e13807837df4ffa92a6173a8d25dfaa604596f8b71b6f1a5e6dd0d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1/revision_02_call_01.txt",
+          "bytes": 18834,
+          "sha256": "4740e5e897e13807837df4ffa92a6173a8d25dfaa604596f8b71b6f1a5e6dd0d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1/revision_03_call_00.txt",
+          "bytes": 23702,
+          "sha256": "a1d871ed90e75396e7cf49b87ab4df79a077d1efea1bddf1e6395ac92738355b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-crash1-r1/revision_03_call_01.txt",
+          "bytes": 23702,
+          "sha256": "a1d871ed90e75396e7cf49b87ab4df79a077d1efea1bddf1e6395ac92738355b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 248346,
+          "sha256": "6e060dfc9ee17e08fa6d3664e825e7cd2e85a03984a246f47cd0c323ac4f9018"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 256539,
+          "sha256": "8a4ecbeddd3d91d4e548b3d1eb03233fe163baab49b1a2b3e0930a4cefab3bea"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 207586,
+          "sha256": "0ca56b68b197fc7d71b4d627c024b9ac46f32046acfff731188df7413e433024"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 292680,
+          "sha256": "e17e4d85b10455c5f6de4a44d09fa52e21e3cd7b816023599ca5eeddfa787ee7"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 252134,
+          "sha256": "a183ee65266367c6f2489e61cd8903635a87a4371c37d028e44f96b3224d6093"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 265256,
+          "sha256": "ecda63a0cdbad5ee9f53415ee03f09bcad59aa8c0f942d2ad611b8209dd3afb4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 304162,
+          "sha256": "82b620ae8a44741b132abab3b60ac667171e6272b54ff960d90116a5fc56dcc8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-fixed-start-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 274966,
+          "sha256": "bba55c8439cfa3dc65da37802f13c7949d1ec8b6e791edc65895f80449c6572e"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 298277,
+          "sha256": "31ba3f844b8ee26bcff335b3f529a8641090cdf53c30c9ddcd66e21b39bae70b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 278138,
+          "sha256": "1f88adbebd8d3f817f2ba2de5bc6bdfad765881491d4bfb10af28247e0db47f0"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 313020,
+          "sha256": "58cd55aeed0b96fd1f1dd023a65da40a8fd5d8a3a6b404a97ba2b1a5d9f9ec18"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 330758,
+          "sha256": "b618a2371493db1327d5ea45b3c7cc69d71e6323aa6f78d274e23574bd714984"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 303774,
+          "sha256": "52a3f287c45d2c9965aea3606e1f571f2239390b4fc98f58c9f0203789c9512b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 289252,
+          "sha256": "35ea8b407fca7292254db58a434719d1487986bf6ad69404af460c33fe5253af"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 340289,
+          "sha256": "8c5386a893da22b2c32c5dc1678d676ac1de0aafd2d6b20dca40678decdc761b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 287824,
+          "sha256": "918cd90fd7eefbcb7eb6e339c1cf69322cd1cdcdc81c19cf920b77ca2a09874d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 357650,
+          "sha256": "7af3bdf8cccaa22b88fa8c90f3bd11280265b6a29dc865e066763c3abfbe3bf0"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 324493,
+          "sha256": "4f31f45cc381e6e6aea1ec80deb8a9bb0b82252df67117d2ddb1bcfb36bccebe"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 366131,
+          "sha256": "2fa8068b9a9833e75440b7f3f52f0a6af028025cbf537633c253b3c7fba55231"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 370171,
+          "sha256": "83b1b665f05d97824c738d4ae6ac5d92b326588dc94c561ee93475f1260e9c23"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 352047,
+          "sha256": "647551395e058297dacc65f68ef59a8daba09c4f6b44187a83d6497ea966211c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 322250,
+          "sha256": "35ebfa2893adad44ac37246864dd785b772164862bb60a90ecaaa5b8c06682d4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 381796,
+          "sha256": "46a71fd34084662316fd57a611fb4f26732f950941eda9c53c83ebb764775c60"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 335894,
+          "sha256": "9aff247c98daee5ed68bfc5129103ee5aa14b6d063df449971633d3b8b08cdf4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 357650,
+          "sha256": "a890e4317254044e2acafe15cdf0fd0c2dd4997c64877249704cd5967ffee525"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 324493,
+          "sha256": "1aa5d3041e0dfdb071c0b609851ba625b17add303caf77523600edb4ea29de45"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 366131,
+          "sha256": "48ac4f000d7845cb276cd3476ddf285ee7c505f3ed35bcd45d2acef7111ae07b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 370171,
+          "sha256": "757b612c614c9c4ebb82aaebdb0770e793e33d9befb988ee8fa8b346fcf4c85c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 352047,
+          "sha256": "72a6bb7669693d7487675c59fc71141a0f986bf1b5a42075f109704aaaee46a9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 322250,
+          "sha256": "b76bcf359c98d3b5a36229495efbd3178c85653db4d30ceeb2e6371cd39f877a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 381796,
+          "sha256": "b01664ec9e2b6e2b6adc03e82cd7c2dfd14739610ac7d940a53728ba806404b4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_e8c468de12f59d6a5909/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 335894,
+          "sha256": "890243a8a15aeec4a87d11190be4758e156805a1a9724714d4572744d5b9f923"
+        }
+      ]
+    },
+    {
+      "mission": "012",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V3_PROTOCOL.md (feedback_study.v3, pilot tier)",
+      "experiment_id": "exp_ea889f9d431f4a53137d",
+      "name": "llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1",
+      "block": "timeout1-r1",
+      "outcome": "r0 mean -65.07 (0 landed, 0 crash, 8 timeout; fixed start, free); r1 mean -51.81 (0 landed, 0 crash, 8 timeout; paid); r2 mean -52.27 (0 landed, 0 crash, 8 timeout; paid); r3 mean -52.45 (0 landed, 0 crash, 8 timeout; paid)",
+      "config": "configs/study_v3/pilot_timeout1_r1_numerical_reward.yaml",
+      "database": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "numerical_reward",
+      "session_status": "completed",
+      "paid_calls": 3,
+      "total_tokens": 17171,
+      "cost_usd": 0.01483575,
+      "episodes": {
+        "count": 32,
+        "mean_reward": -55.4,
+        "min": -66.84751431163372,
+        "max": -50.4832126840554,
+        "successes": 0,
+        "crashes": 0,
+        "truncated_timeouts": 32
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1.sqlite",
+          "bytes": 184320,
+          "sha256": "9bbd81b14e98052768a90131e6ee1cd479e9b867f02ecbeefded06e0a563a0cb"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/logs/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1.autopilot.log",
+          "bytes": 6282,
+          "sha256": "218bc486703b9864677178063dd039c7c94a4e4cffbbaa159a85ebe3ac1f67e5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1/revision_01_call_00.txt",
+          "bytes": 13711,
+          "sha256": "dc19b1f80e4e109737563f194c6bab6966b256f5c6e536a14051d2d7114c4832"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1/revision_02_call_00.txt",
+          "bytes": 18335,
+          "sha256": "f0c79559a4b03cf6ac043ab0516f33f89684fd0317458f4d82f37404882bf6c9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1/revision_02_call_01.txt",
+          "bytes": 18335,
+          "sha256": "f0c79559a4b03cf6ac043ab0516f33f89684fd0317458f4d82f37404882bf6c9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1/revision_03_call_00.txt",
+          "bytes": 22960,
+          "sha256": "1f7b70f9855112f24e1d7c4d8b852a0ce71d0690402692553eb2705a73b9e9e8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-numericalreward-p4-timeout1-r1/revision_03_call_01.txt",
+          "bytes": 22960,
+          "sha256": "1f7b70f9855112f24e1d7c4d8b852a0ce71d0690402692553eb2705a73b9e9e8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 523642,
+          "sha256": "c608aecb03f958e185f1bb2851ac3db157c9d5e6a8bbf36628b573e4b1ce2b56"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 527175,
+          "sha256": "65732a5ca6dce1fb92e8f1b26b76ecf3e06f0bac40a44235372249ae524d5841"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 552867,
+          "sha256": "ba51fb79fbd422a012661cbb4331a22b1455a1b02cac53b331a506d1e433902f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 555382,
+          "sha256": "fc765a56692ddf396d55e4d1c8f2ff1687e2d1f7db357f8b3e981ad4db27dfdb"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 528152,
+          "sha256": "3574fc88356f22344bf553e35d5faccaaeedfefeba18601101fd2d587fc13c21"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 536077,
+          "sha256": "7a9a3867880aa93786f0ddd24fff2d018c2ab0022e4de1a3d91cfcd9ade42119"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 549777,
+          "sha256": "f3f29926866f2b943674094d54fbab7e943e7b066e96d5d6160df175314df84a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-fixed-start-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 539509,
+          "sha256": "57d68958054190691d7dcaae227cd5497ae971a2752a98b700f7e8cf719eedff"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 595755,
+          "sha256": "e57f276ff42c3e6e5dee4dd9d7db39252652b944e7012695f0050bb13a8163cf"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 593430,
+          "sha256": "541956a78d4ee704896039bbdd9150d0d7904637d21b3d93ba59d37b9f06faac"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 598250,
+          "sha256": "3c098d4bd3673245ecec05ab08dac107177582262e935809fee01e15ce615dfb"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 598336,
+          "sha256": "b53715f98e002b2ab0187cf03699b85bfba19c11e3519d3228cabfaa28b36976"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 595459,
+          "sha256": "5d432a5cd151f33836f0012b9ed3d9d20dd322f459cd2a8622ce2e3d8e229ae6"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 598379,
+          "sha256": "49df986c01c2c2e7295a51d95084ea5cfbe03f60696cb3404f56a35c24372e4d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 597702,
+          "sha256": "67fb71f5edccae5ec95974343012a92ef3f35db8564239497aa8b827809a4e89"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 598282,
+          "sha256": "98d220519922334c03eefddff5f765f41cc1b68eaae9dd2688fd4c393c18d30d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 594647,
+          "sha256": "7c5871c2cd2e514f2f0b0423b8c579a772e41c9a98b85754d062dff83a88301d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 592279,
+          "sha256": "40edd4c3d2a4d8d34f6776dcf3720fd1bedfc2e151d83e5543b59603a730f1b8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 595965,
+          "sha256": "7959330c2cdd86609d98580e3d6e951e9baa15d5af5641c6599453d33cb9eb85"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 596163,
+          "sha256": "d71fe2d6b78d126e9fad69ba028da8e5149933f23abbbda110f78a199b41b16f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 593616,
+          "sha256": "37321967f337c355375c74572c7775cf6c6651c3c7234bbdc6ba672292957403"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 596370,
+          "sha256": "c1238bdf19cce658e6788fac4252a5515dd39495bb6b222170781475ecc1b27d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 595765,
+          "sha256": "d314c529eb19d36543e9208486ad19467718d7575f6304ccedc7f63c475f0cf7"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 596495,
+          "sha256": "9718055554888ad29cad0280ac3457f4fe3d7c1dbf89852135e1d24a84fe6085"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 595508,
+          "sha256": "6548973849f5cbd95129b56d1bc2ab8563da86a11bf2ec2b437e44daad049b23"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 596471,
+          "sha256": "ab9df47a8a26cdf7a491dc73e7b23d0daf047521e7eb35273fad872062e3f9d3"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 598737,
+          "sha256": "08ceeebd2323a86307b66750d1e75cf8074c47ee0d06151578304978467d3e1c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 598584,
+          "sha256": "e0facfea506687447405a7011cfda4a03b990a6b7f21f1c6cbb07264e9d79ac9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 596892,
+          "sha256": "d13de380cb51eb74ba1986ff5c998f8c558a4ee42a61a620c57e8b0717bbf24c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 599157,
+          "sha256": "0c24bfed5031c44a4b63469b594e50f97bd422b6804e00b1b19664c4015244c5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 598878,
+          "sha256": "f7eb042df4891a3fb84a6e77089635bf332284ca9989fd2ec72e23665561c46b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_ea889f9d431f4a53137d/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 599619,
+          "sha256": "bdfa34b9c1be3d35e1f74cc04eaa4eca707b890aae0fae8ca61318ced768b98f"
+        }
+      ]
+    },
+    {
+      "mission": "012",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V3_PROTOCOL.md (feedback_study.v3, pilot tier)",
+      "experiment_id": "exp_1b614a45795cf1e9a51a",
+      "name": "llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1",
+      "block": "crash1-r1",
+      "outcome": "r0 mean -109.52 (0 landed, 8 crash, 0 timeout; fixed start, free); r1 mean +87.98 (8 landed, 0 crash, 0 timeout; paid); r2 mean +86.82 (8 landed, 0 crash, 0 timeout; paid); r3 mean +86.23 (8 landed, 0 crash, 0 timeout; paid)",
+      "config": "configs/study_v3/pilot_crash1_r1_reward_only.yaml",
+      "database": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "reward_only",
+      "session_status": "completed",
+      "paid_calls": 3,
+      "total_tokens": 8853,
+      "cost_usd": 0.00859725,
+      "episodes": {
+        "count": 32,
+        "mean_reward": 37.88,
+        "min": -111.7936623479806,
+        "max": 89.82637263929627,
+        "successes": 24,
+        "crashes": 8,
+        "truncated_timeouts": 0
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1.sqlite",
+          "bytes": 188416,
+          "sha256": "caf7db4a5a6d8c5b612f217d249ef570d01f1ae02e7c6ebe32504b36c88055a5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/logs/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1.autopilot.log",
+          "bytes": 6179,
+          "sha256": "78894bc60e6d8cf9384dc722d055e6496871fb608d7dab4853864af233b2dd07"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1/revision_01_call_00.txt",
+          "bytes": 9910,
+          "sha256": "334a0b560ecd0dc87598169368dd52bbf13c89ed3c1d22f681a4d19687f06b52"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1/revision_02_call_00.txt",
+          "bytes": 10714,
+          "sha256": "b775ace04770b3b59398bc69c4a908b971adbc0d607e6c3736cac60527cbeb70"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1/revision_02_call_01.txt",
+          "bytes": 10714,
+          "sha256": "b775ace04770b3b59398bc69c4a908b971adbc0d607e6c3736cac60527cbeb70"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1/revision_03_call_00.txt",
+          "bytes": 11522,
+          "sha256": "efcedb4a3702c823782cf08a5135425afd2989f581b37c348c9464010b38e0a3"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-crash1-r1/revision_03_call_01.txt",
+          "bytes": 11522,
+          "sha256": "efcedb4a3702c823782cf08a5135425afd2989f581b37c348c9464010b38e0a3"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 248346,
+          "sha256": "d06a7ec33ef26ace2c8b4075ba28c0eed7f3dccb5daf620f8df47cf24c7b17dd"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 256539,
+          "sha256": "7005fd6161b63cc7529be0cb889740542f091186c939d13f6c6605471a18c25f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 207586,
+          "sha256": "24faf8e1d477b08e4857afa3cf500783f302df36e67f1a1e2d37c91b5dc6ac45"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 292680,
+          "sha256": "319018f1f43c40b611f178315e1cda553b2b4fa78d8a7bad9184cc3d75eeef57"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 252134,
+          "sha256": "ab241da3ba14fa21a944e45b441838edde49b0e92af5bb7a120fa9ccd00e1c93"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 265256,
+          "sha256": "1220b3f3fb43f369389b5e19ff43265691ac2baab8463309eda9d32e7a1d8881"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 304162,
+          "sha256": "eb68fac7a22e3a9672aae3f4308f04311bfa33f7948da038123a0d5251bc40ce"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-fixed-start-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 274966,
+          "sha256": "3f3974b7011be344310f22477631a28567213d4ab1a3bdfe218a33cd583b7a8a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 285772,
+          "sha256": "c83bdfc70ee5a19e8286cc5e3599815af4125d9afc93cb9903f39d5a2e712abe"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 275166,
+          "sha256": "d0a1d797fde98d0570cf28b48c306a729a7cf765e6523b04999ecbb9fff05e10"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 318840,
+          "sha256": "e9546ffe28dc043a5e794c38a688a472b0b2c80cc20b57ef2dfe2a78e8b86db5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 339395,
+          "sha256": "46953434b6122629b763b5461c473bfaeccf0ff92b0efdd5605bc80e4cd5b5f5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 298490,
+          "sha256": "5ef07021c6d418cbfca3105e9e2475e0cef9c8c12dc1cefcf562b4174951db78"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 304181,
+          "sha256": "de48f206e143620ef6e21dc6c00362c7d6db1b4919bb98b18960ddc4becb4f6d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 349422,
+          "sha256": "f19efd5aa94d055b7a7635f52b3dfcdb36bb19392501f9cf39d02ffc57c21f7a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 284067,
+          "sha256": "1f1e06765c3675666468b36e5533a216011e940bbfb2907501239a8c5bee7f69"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 328390,
+          "sha256": "52edec1ae78b7972e313a5b72f47e0c59c5003c400a7204e5b2ece957637337b"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 295596,
+          "sha256": "0a3acdfa645438635024e5c0b22a6d3050587cc7cfe50f23faa8f69dea63679e"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 350362,
+          "sha256": "d3e5fddcc9637c5da2e0d4242d8adbca13e46d939f2fc4281fd4156d9fba1e7d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 359925,
+          "sha256": "0108a0fd0e0cf3db5e38e446854052be3271eda78c19e0c527a5ad40f22016cf"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 329198,
+          "sha256": "a6e74fb230edc0acbcc57104023e86cc4333e17deda0031b0a0da9efb0f8af07"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 307253,
+          "sha256": "7880c09669e649ed71e83adc353167e87e272f9cec68ff9018240ff66bc13f7c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 382235,
+          "sha256": "b972a24fae6470be52a724c51b28b0b50d7f2f214c62344542cfd2010d2b9fa2"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 305926,
+          "sha256": "189d59bb422180cf69e5585ca203c9080a83f9f8659c508805125e06b79fd2b6"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 360898,
+          "sha256": "c665cf72aeb6de199fbe2f628c7bd5f676535870347cfd3f5d98b057220fec27"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 321447,
+          "sha256": "6aef1f1622cf78424bd95bc9a8e3927b01d9fb11619fa93b5d816a4dbf02b5b5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 358247,
+          "sha256": "e87202a0c02035e7e2b146904dda14614760fbe4b1f9e9afa27c1611951e2350"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 348703,
+          "sha256": "43ee9bbaab078f9745da5caf3a9883aab795dbec461e34011b62355ebad87b30"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 352590,
+          "sha256": "2f2b4eec0b5dd147df0684595db333e1b4d44dd994a6fd406bf4759d2fabd1f8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 305117,
+          "sha256": "7e26acfc9c984946324bd8769b2b28e9bebd513fa3656b4e85f72fe39216f372"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 374389,
+          "sha256": "b709aa09c1143779ca29e10629b6d3c1b25a76126d8017d82b804c51d2981894"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_1b614a45795cf1e9a51a/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 328735,
+          "sha256": "628caceacb8566bf9a9962a1314f26ebdba1303a7f59b945e9fb599865c68756"
+        }
+      ]
+    },
+    {
+      "mission": "012",
+      "prompt": "rewardbench.prompts.v4",
+      "protocol": "docs/STUDY_V3_PROTOCOL.md (feedback_study.v3, pilot tier)",
+      "experiment_id": "exp_f24f06e2f6752bc6de1e",
+      "name": "llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1",
+      "block": "timeout1-r1",
+      "outcome": "r0 mean -65.07 (0 landed, 0 crash, 8 timeout; fixed start, free); r1 mean -52.06 (0 landed, 0 crash, 8 timeout; paid); r2 mean -51.60 (0 landed, 0 crash, 8 timeout; paid); r3 mean -51.86 (0 landed, 0 crash, 8 timeout; paid)",
+      "config": "configs/study_v3/pilot_timeout1_r1_reward_only.yaml",
+      "database": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1.sqlite",
+      "provider_model": "openai:gpt-5.4-mini",
+      "feedback_condition": "reward_only",
+      "session_status": "completed",
+      "paid_calls": 3,
+      "total_tokens": 8844,
+      "cost_usd": 0.0085905,
+      "episodes": {
+        "count": 32,
+        "mean_reward": -55.15,
+        "min": -66.84751431163372,
+        "max": -49.99978299068166,
+        "successes": 0,
+        "crashes": 0,
+        "truncated_timeouts": 32
+      },
+      "backed_up_on_github": false,
+      "artifacts": [
+        {
+          "path": "runs/first-llm-study/v3-pilot/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1.sqlite",
+          "bytes": 184320,
+          "sha256": "8b6ea2532dbc221c313f3540a3a585738de88472b09ded7f917cb1eca16eaabe"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/logs/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1.autopilot.log",
+          "bytes": 6220,
+          "sha256": "70c16cea062935270971004d6ff895cc4464a5e4d1e77b466f22ab60e3055ad8"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1/revision_01_call_00.txt",
+          "bytes": 9902,
+          "sha256": "3146d12b848b30d90f60aece241d6abd1f7a643018c2a039aee46a5858b21fe4"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1/revision_02_call_00.txt",
+          "bytes": 10722,
+          "sha256": "20dd56e85d0006ea1b58f126a9a6ece11cd8c816c0aa9a34b3bed1b2e26fb0bd"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1/revision_02_call_01.txt",
+          "bytes": 10722,
+          "sha256": "20dd56e85d0006ea1b58f126a9a6ece11cd8c816c0aa9a34b3bed1b2e26fb0bd"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1/revision_03_call_00.txt",
+          "bytes": 11540,
+          "sha256": "74fc0cc7735bd0364b0d3dc71ba2e1dccb38bd6fdb956d65b78d0c4f988b9b1c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/prompts/llmstudy3-pilot-openai-gpt54mini-rewardonly-p4-timeout1-r1/revision_03_call_01.txt",
+          "bytes": 11540,
+          "sha256": "74fc0cc7735bd0364b0d3dc71ba2e1dccb38bd6fdb956d65b78d0c4f988b9b1c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-0-seed-6.flight.json",
+          "bytes": 523642,
+          "sha256": "2948a80adabcf18d0138f6ac10da0cd684d9d0c39eee207fdf8002ba7f82c0c6"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-1-seed-3.flight.json",
+          "bytes": 527175,
+          "sha256": "22d519696ceeb79961618fba23d8d3fe90623672afb6aca7c68a866a66afa18c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-2-seed-4.flight.json",
+          "bytes": 552867,
+          "sha256": "fa81a81ac337b96c23f5ce7427a17916b86e0991c162e003f4f367cb584332bf"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-3-seed-2.flight.json",
+          "bytes": 555382,
+          "sha256": "d67308488c6c9a1bcfabfebfbde288bae361981927aeea587181b0091f5b5b0d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-4-seed-7.flight.json",
+          "bytes": 528152,
+          "sha256": "465d458d11389a9e6073abb737f7aae183a6da674ca2a1a67d254b6c6b951de1"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-5-seed-5.flight.json",
+          "bytes": 536077,
+          "sha256": "97f8e594e5568f2b1015f5cfb8d23f38d17ced387e3fe14575a5b6168fc47417"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-6-seed-1.flight.json",
+          "bytes": 549777,
+          "sha256": "88dc1a472a0abb11e0e4e234d7da3a491b553d9c3a96f3a368dc86ebe106e121"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-fixed-start-revision-0-ep-7-seed-0.flight.json",
+          "bytes": 539509,
+          "sha256": "4aed52aaf81e34faac5bff5d3e1259783ac9b7708a623dc46dbfff75f491e98c"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-0-seed-6.flight.json",
+          "bytes": 587138,
+          "sha256": "ba5623c9c4ae4f9de39886acf78d3b91cf6b809188495440608dcb001b2ebfd5"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-1-seed-3.flight.json",
+          "bytes": 594034,
+          "sha256": "b6c2f24de66003daff7d641ea25b5c192c6d2db4789f5bb1f44517a206e5024d"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-2-seed-4.flight.json",
+          "bytes": 591086,
+          "sha256": "6d9cfd403c53ec870ca0c530c72c702ae6ceef45772d7265952df646ee6f2afc"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-3-seed-2.flight.json",
+          "bytes": 590809,
+          "sha256": "c875e916c5c4c38add3c5196f952cee818f7b68e918394193668180b12f298ba"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-4-seed-7.flight.json",
+          "bytes": 586292,
+          "sha256": "2ad490c022c2974fb806c4f4de0499fe81d8ba78d65f6fe5bdb901f1afc642ea"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-5-seed-5.flight.json",
+          "bytes": 594102,
+          "sha256": "79becbee586ecd3ad40978796a8604497ea5bf25f9d78439928a0a81a1be09dc"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-6-seed-1.flight.json",
+          "bytes": 590979,
+          "sha256": "488493bf7570b867739091fdd4bc3c3817916b18e3a21eee0679d479408afde6"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-1-ep-7-seed-0.flight.json",
+          "bytes": 594328,
+          "sha256": "bdbe95eda79d41ec25954c8c9608f773c8c645468bc5d29c4baac2e9b21c2b67"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-0-seed-6.flight.json",
+          "bytes": 590358,
+          "sha256": "934b80b8c047f071315e3099124868bebd8935317dfc8e3ae01e40bcf9d3a609"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-1-seed-3.flight.json",
+          "bytes": 595653,
+          "sha256": "ebfadf6aba4a22486757f72d211eccb8257a190e83094b9b32ebb504e03980c7"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-2-seed-4.flight.json",
+          "bytes": 592412,
+          "sha256": "9316b515b501c0b14432684f4bf037cf0ded159ab617f58b32eb301a94bf908f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-3-seed-2.flight.json",
+          "bytes": 592158,
+          "sha256": "8840e9cf2eb8fe911d3c3ad41623d0816042339ab978fe668d06d3fc36326e3f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-4-seed-7.flight.json",
+          "bytes": 589837,
+          "sha256": "d9ae36b5b7e3a62ee017df9bc89af2dffe738bdf40595a71f8012d4e6db35965"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-5-seed-5.flight.json",
+          "bytes": 592044,
+          "sha256": "24aea6d96e9a472946472db9477086a50b22f14ce8a5740c4c9f7e2fa62e8484"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-6-seed-1.flight.json",
+          "bytes": 592591,
+          "sha256": "80e881e6d2d779bcbb7ace9dbe76176946ed99b40068a77251fe85181608944f"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-2-ep-7-seed-0.flight.json",
+          "bytes": 592296,
+          "sha256": "0dad1b80eb6763b7187f359e5cafd99c182ecdb990c4ba6fda0bb5d65bd571c0"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-0-seed-6.flight.json",
+          "bytes": 597622,
+          "sha256": "c9f818c60e5d0c2ce45737c55f1d9afdb8349141af17cf37cf98b4951a36e5b9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-1-seed-3.flight.json",
+          "bytes": 596742,
+          "sha256": "c7b2469eff0198dac51837704326f5e91012cae5eaad39d663753ce7a4191e89"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-2-seed-4.flight.json",
+          "bytes": 593313,
+          "sha256": "989912b78345850e25035b11bf0b9143821fd99be9363fb18487bf3196458c3a"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-3-seed-2.flight.json",
+          "bytes": 593146,
+          "sha256": "ffe34d35e59a59140c529dc3d8c6e83b1e88c816dae4fb8d325ce8bdc7af67d0"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-4-seed-7.flight.json",
+          "bytes": 593513,
+          "sha256": "37b1d736248e54e7f741674fbd3efcc48c957844fa025b717524eb3a1d96d5ea"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-5-seed-5.flight.json",
+          "bytes": 593612,
+          "sha256": "827fd9503d621369ffbcfd2529f03989c3a495e3456c5f65a7aafd7a21705ce9"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-6-seed-1.flight.json",
+          "bytes": 593766,
+          "sha256": "916446f79015729d34247740ac4ee6111f681a27f70ade96667f615d98aad880"
+        },
+        {
+          "path": "runs/first-llm-study/v3-pilot/flights/exp_f24f06e2f6752bc6de1e/apollo-gpt-5-4-mini-revision-3-ep-7-seed-0.flight.json",
+          "bytes": 593940,
+          "sha256": "9274512c22ae1c307368f94523d6321dcb003057c8cff009f8fc373af7ee53ce"
+        }
+      ]
+    }
+  ],
+  "v3_pilot_shared_artifacts": [
+    {
+      "path": "runs/first-llm-study/v3-pilot/autopilot.jsonl",
+      "bytes": 9005,
+      "sha256": "c6499c124b9647263706bdd0761841b6c85195dad66f0d8bc85f16428519047e"
+    }
+  ],
+  "total_paid_spend_usd": 0.10601925,
+  "mission013_blind_visual_local_records": {
+    "paid_spend_usd": 0,
+    "model_calls": 0,
+    "note": "Scripted NON-AI environment checks; no model played. Raw records local only (gitignored); per-file SHA-256 in the evidence files.",
+    "records": [
+      {
+        "directory": "runs/blind-visual/mission013",
+        "recorded": "2026-10-27 04:12 UTC, pre-fix tree",
+        "files": 305,
+        "evidence": "docs/assets/blind-visual-foundation/evidence.json"
+      },
+      {
+        "directory": "runs/blind-visual/mission013-verify-20261027",
+        "recorded": "2026-10-27, fixed tree 2f4f25a",
+        "files": 352,
+        "evidence": "docs/assets/blind-visual-foundation/evidence-verified-2026-10-27.json"
+      }
+    ]
+  },
+  "mission014_isolated_runtime_local_records": {
+    "paid_spend_usd": 0,
+    "model_calls": 0,
+    "note": "Scripted NON-AI isolation probes and stand-ins; no model played. Raw records local only (gitignored); per-file SHA-256 in the evidence file.",
+    "records": [
+      {
+        "directory": "runs/blind-visual/mission014-isolation-20261027",
+        "recorded": "2026-10-27, pre-commit dry run",
+        "files": 386
+      },
+      {
+        "directory": "runs/blind-visual/mission014-isolation-34cee63",
+        "recorded": "2026-10-27, commit 34cee63",
+        "files": 386,
+        "evidence": "docs/assets/isolated-player-runtime/evidence-2026-10-27.json"
+      }
+    ]
+  }
+}

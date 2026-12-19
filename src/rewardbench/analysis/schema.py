@@ -16,7 +16,7 @@ VALIDATION_STATUSES = frozenset({PRELIMINARY, INDEPENDENTLY_VALIDATED})
 SYNTHETIC_BANNER = "SYNTHETIC FIXTURE — NOT EXPERIMENTAL RESULTS"
 EMPTY_LOG_MESSAGE = "No experiment logs loaded"
 
-FEEDBACK_CONDITIONS = frozenset({"no_feedback", "numerical_reward"})
+FEEDBACK_CONDITIONS = frozenset({"no_feedback", "numerical_reward", "reward_only"})
 SPLITS = frozenset({"development", "held_out"})
 
 
@@ -71,6 +71,7 @@ class EpisodeObservation:
     synthetic: bool
     development_seeds: tuple[int, ...] = ()
     held_out_seeds: tuple[int, ...] = ()
+    environment_config: str = "{}"
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,8 @@ class AttemptObservation:
     error: str | None
     validation_status: str
     synthetic: bool
+    environment_config: str = "{}"
+    usage: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

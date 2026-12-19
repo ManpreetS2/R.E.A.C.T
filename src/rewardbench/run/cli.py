@@ -28,7 +28,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from rewardbench.contracts import (
     ConfigError,
@@ -36,10 +36,14 @@ from rewardbench.contracts import (
     ExperimentStatus,
     ResumeError,
     RewardBenchError,
+    Split,
 )
-from rewardbench.core.ids import experiment_id
+from rewardbench.core.ids import experiment_id, reject_legacy_restart
 from rewardbench.core.runner import ExperimentRunner
+from rewardbench.core.locking import ExperimentRunLock
 from rewardbench.run.factory import build_environment, build_model, prepare_config
+from rewardbench.run.ceiling import AggregateCeilingGate, ledger_spent_usd
+from rewardbench.run.prompt_log import PromptRecorder
 from rewardbench.run.live import ACK_CONTINUATION_FLAG, ACK_PAID_FLAG, is_session_pause
 from rewardbench.storage import SqliteStore
 
@@ -57,6 +61,7 @@ def main(
     _transport: object | None = None,
     _api_key: str | None = None,
     _sleeper: object | None = None,
+    _progress: Callable[[str], None] | None = None,
 ) -> int:
     """CLI entry. ``_transport`` / ``_api_key`` / ``_sleeper`` are test-only hooks."""
 
@@ -99,24 +104,59 @@ def main(
         default=1,
         help="new paid propose() calls allowed in this CLI process (live pilot default: 1)",
     )
+    parser.add_argument(
+        "--total-usd-ceiling",
+        type=float,
+        default=None,
+        help="live only: owner-approved ceiling on recorded spend summed over every live database "
+        "under --ledger-root; a call whose worst case would exceed it is refused before any request",
+    )
+    parser.add_argument(
+        "--ledger-root",
+        type=Path,
+        default=None,
+        help="directory tree scanned for spend (default: the database's directory)",
+    )
+    parser.add_argument(
+        "--prompt-log",
+        type=Path,
+        default=None,
+        help="directory that receives the exact system/user prompt sent for every model call",
+    )
     args = parser.parse_args(argv)
 
     store: SqliteStore | None = None
     environment = None
     try:
         config = prepare_config(args.config, database_path=args.database)
+        if config.split is not Split.DEVELOPMENT:
+            raise ConfigError("adaptation requires split=development; use rewardbench.heldout")
         database = Path(config.database_path)
         database.parent.mkdir(parents=True, exist_ok=True)
         exp_id = experiment_id(config)
-        overrides = _flight_adapter_overrides(config, experiment_id=exp_id, database=database)
-        environment = build_environment(config, adapter_overrides=overrides)
-
         store = SqliteStore(database)
         store.initialize()
+        reject_legacy_restart(config, store)
+        overrides = _flight_adapter_overrides(config, experiment_id=exp_id, database=database)
+        if config.environment_id.lower() in {"apollolander", "apollo-lander", "apollo"}:
+            overrides.update(
+                split=config.split.value,
+                origin="deterministic_mock" if args.mode == "mock" else "model_generated",
+            )
+        environment = build_environment(config, adapter_overrides=overrides)
+
         existing = store.get_experiment(exp_id)
         resume_selected = 0
         if existing is not None:
             resume_selected = sum(1 for item in store.fetch_attempts(exp_id) if item.selected)
+        if args.mode == "live" and config.metadata.get("initial_controller") is not None and resume_selected == 0:
+            # Revision 0 is the fixed start: fly it offline first, so a live invocation still makes exactly
+            # one call, its quote sees the real revision-0 results, and the start's flights are not
+            # labelled model-generated.
+            raise ConfigError(
+                "this experiment starts from a fixed controller that has not been flown yet; record revision 0 "
+                f"offline first (free): python -m rewardbench.study_v3 seed --config {args.config}"
+            )
 
         model = build_model(
             config,
@@ -130,6 +170,19 @@ def main(
             transport=_transport,
             sleeper=_sleeper,
         )
+        if args.total_usd_ceiling is not None:
+            if args.mode != "live":
+                raise ConfigError("--total-usd-ceiling is only meaningful with --mode live")
+            ledger_root = args.ledger_root or database.parent
+            model = AggregateCeilingGate(model, ceiling_usd=args.total_usd_ceiling, ledger_root=ledger_root)
+            spent_so_far, ledger_files = ledger_spent_usd(ledger_root)
+            print(
+                f"rewardbench.run: aggregate ceiling ${args.total_usd_ceiling:.6f}; recorded spend "
+                f"${spent_so_far:.6f} across {ledger_files} database(s) under {Path(ledger_root).resolve()} "
+                "(estimates, not an invoice)"
+            )
+        if args.prompt_log is not None or _progress is not None:
+            model = PromptRecorder(model, args.prompt_log, _progress)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         _safe_close(environment, store)
@@ -174,7 +227,15 @@ def main(
 
     try:
         runner = ExperimentRunner(config, model, environment, store)
-        summary = runner.run()
+        if args.mode == "live" and args.total_usd_ceiling is not None:
+            # Serialize ALL study arms sharing this ledger, including across processes.
+            # Hold the lock through SQLite commit, not merely the pre-call quote:
+            # otherwise simultaneous arms could both pass the same pre-call check.
+            ledger_directory = Path(args.ledger_root or database.parent).resolve()
+            with ExperimentRunLock("aggregate-usd-ceiling", ledger_directory):
+                summary = runner.run()
+        else:
+            summary = runner.run()
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

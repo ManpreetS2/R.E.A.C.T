@@ -2,9 +2,11 @@
 
 **Reward-Enhanced Adaptive Controller Testing**
 
-R.E.A.C.T. asks a precise question: *when a language model may revise a constrained controller inside a simulator, does seeing numerical rewards change those revisions more than an otherwise identical no-feedback condition?*
+**Canonical research and development plan: [PROJECT.md](PROJECT.md).** Read it before planning missions; [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) direct coding agents to it. The full Google Docs master plan (all 421 paragraphs, including the owner's October 17 decision) has been migrated there.
 
-Adaptation is **in-context**. Model weights stay fixed. A physics simulator—not another model—assigns the score. Development revisions and sealed held-out evaluation are separate steps.
+**Primary research vision:** Can an AI learn to play the original ApolloLander using only genuine screenshots and bounded keyboard actions after being told "Land the rocket"? That blind gameplay track is **not yet demonstrated**.
+
+**Existing controller-tuning research track:** R.E.A.C.T. also asks whether an LLM revising a constrained guidance controller changes its behavior usefully in response to reward feedback. This is **in-context** adaptation, not weight training. The 12-call Mission 010 pilot produced valid controllers but **did not demonstrate feedback-driven improvement**. See [the committed results](docs/assets/study-v2-pilot/RESULTS.md). Do not conflate controller-parameter tuning with autonomous blind visual gameplay.
 
 | | |
 | --- | --- |
@@ -43,7 +45,7 @@ flowchart LR
 | Flight manifests + deterministic replay | **Proven** |
 | Freeze → sealed held-out eval (no model call) | **Proven** (offline) |
 | Authorized live CLI + spend gates | **Proven** with mocked HTTP |
-| Real OpenAI / Gemini / Claude / Grok adaptation results | **Empty** — reserved for future owner-approved runs |
+| Real OpenAI controller-tuning pilots | **Exploratory:** v2 (Mission 010, 12 calls) and v3 (Mission 012, 18 calls) with GPT-5.4-mini; valid controllers; no measured feedback-driven gain; no cross-provider model rankings |
 | Independently validated model ranking | **Empty** — not claimed |
 
 Scripted and hand-specified controllers demonstrate the pipeline. They are **not** evidence that a language model learned.
@@ -70,6 +72,9 @@ Controller revisions and simulated episodes are different records. Gymnasium and
 
 Paired configs share simulator settings and seed lists; only feedback condition (and names/paths) differ.
 
+See [the independent offline v1 audit](docs/OFFLINE_V1_VERIFICATION.md) for the
+verified release scope, repairs, exact evidence, and remaining research limits.
+
 ## Quick start
 
 Python **3.11+** (3.12 recommended) and Node.js (ApolloLander physics).
@@ -90,6 +95,50 @@ node frontend/apollolander/experiment/physics.test.js
 
 No API key required.
 
+Repeat the entire offline demonstration twice in fresh databases, verify SQLite,
+41 flight replays, and report/figure determinism:
+
+```bash
+python examples/verify_offline_v1.py --out runs/offline-v1-verification
+```
+
+Use a new output directory on each invocation; existing evidence is preserved.
+
+### One-command operator
+
+```bash
+python -m rewardbench.operate run \
+  --config configs/apollolander_offline_development_nofeedback.yaml \
+  --config configs/apollolander_offline_development_numerical.yaml --heldout
+```
+
+Runs development → freeze → sealed held-out → report into one directory, shows revisions, controller changes and rewards, and resumes on re-run. See `docs/OPERATING.md` (mock vs live, credentials, outputs) and `docs/REWARD_ONLY_CONTROL.md`.
+
+### Real-model study (revised exploratory protocol v2; pilot run, no feedback effect found)
+
+The v2 pilot (12 `gpt-5.4-mini` calls, $0.039) produced 12/12 valid guidance controllers and gentle 8/8 landings,
+but no feedback-driven improvement: the no-feedback arm improved most and the numerical-reward arm got worse. See
+`docs/assets/study-v2-pilot/RESULTS.md`.
+
+The controlled redesign (`docs/STUDY_V3_PROTOCOL.md`) starts every arm from the same fixed failing
+controller (crash-type and timeout-type), measures improvement from that shared start against matched random
+search, and checks whether edits move in the direction the failure calls for. Free tools:
+`python -m rewardbench.study_v3 budget | seed | analyze | rehearse`. Its pilot (Mission 012, 18 calls, $0.063)
+gave 17/18 valid controllers but **no evidence of feedback use** by its predeclared rule: from the crash start
+every arm, including no feedback, landed 8/8 after one edit; from the timeout start no arm landed. See
+`docs/assets/study-v3/PILOT_RESULTS.md`.
+
+
+`docs/STUDY_V2_PROTOCOL.md`, `docs/FIRST_LLM_STUDY_BUDGET.md` and `docs/FIRST_LLM_STUDY_LAUNCH.md` define the
+three-arm (no feedback / reward only / full numerical) study, its worst-case spend and the exact paid commands.
+Two exploratory single calls were made under the original protocol (`docs/FIRST_LLM_STUDY_PROTOCOL.md`, see its
+Deviations): the schema was echoed back, then a prompt example was copied. v2 (prompt v4) restricts the model to the
+guidance law, teaches the flight mechanics and shows no copyable controller. Live execution needs the owner's
+approval of provider, model and a USD ceiling. Free tools: `python -m rewardbench.study rehearse --out runs/rehearsal`
+(whole design with the scripted mock), `python -m rewardbench.study baselines --out <file>` (scripted and
+hand-specified controllers on the development seeds) and `python -m rewardbench.autopilot plan ...` (would the next
+matched round fit the ceiling?).
+
 ### Offline demonstration (scripted mock — infrastructure)
 
 ```bash
@@ -100,14 +149,16 @@ python -m rewardbench.run \
 python -m rewardbench.run \
   --config configs/apollolander_offline_development_nofeedback.yaml --mode mock
 
-# Sealed held-out evaluation (no model calls)
+# Engineering/demo held-out evaluation (no model calls)
 python -m rewardbench.heldout \
   --database runs/apollolander_offline_numerical.sqlite \
-  --source-config configs/apollolander_offline_development_numerical.yaml
+  --source-config configs/apollolander_offline_development_numerical.yaml \
+  --record-dir runs/heldout-flights/numerical
 
 python -m rewardbench.heldout \
   --database runs/apollolander_offline_nofeedback.sqlite \
-  --source-config configs/apollolander_offline_development_nofeedback.yaml
+  --source-config configs/apollolander_offline_development_nofeedback.yaml \
+  --record-dir runs/heldout-flights/nofeedback
 
 # Reports
 python -m rewardbench.analysis report \
@@ -146,9 +197,9 @@ assert verified["matched"] is True
 
 ### Evidence figures (scripted offline mock)
 
-![Numerical reward vs revision](docs/assets/v1-evidence/figures/offline_mock_numerical_reward_vs_revision.png)
+![Numerical reward vs revision](docs/assets/v1-evidence/figures/offline_v1_matched_numerical_reward_vs_revision.png)
 
-![No-feedback reward vs revision](docs/assets/v1-evidence/figures/offline_mock_nofeedback_reward_vs_revision.png)
+![No-feedback reward vs revision](docs/assets/v1-evidence/figures/offline_v1_matched_nofeedback_reward_vs_revision.png)
 
 These plots come from real SQLite logs of the **scripted** mock model. They are pipeline evidence, not LLM success.
 
@@ -201,6 +252,7 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 
 ## Honest limitations
 
+- The current comparison tests richer simulator feedback versus no feedback: the numerical arm also includes outcome/state metrics. It does not identify the isolated causal effect of scalar reward.
 - Average reward change across different research starts alone does **not** prove improvement.  
 - Compare revisions on matched development conditions, then score **frozen** final policies on sealed held-out starts.  
 - Seeds `1000000–1000007` were used in engineering demos — they are **not** untouched final-evaluation evidence. See `docs/FINAL_EVALUATION_PROTOCOL.md`.  
@@ -223,6 +275,7 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 | `docs/assets/v1-evidence/` | Tracked figures + sample flight |
 | `PLAN.md` | Engineering roadmap (Agent 4) |
 | `examples/heldout/README.md` | Freeze / held-out commands |
+| `docs/ZERO_COST_INFERENCE_ASSESSMENT.md` | Zero-cost inference options, incl. Google Colab Free |
 
 ## Credits
 

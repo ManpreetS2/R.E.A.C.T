@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "react.blindplay.track-b.action.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "tool": {
+      "type": "string",
+      "enum": [
+        "observe",
+        "act"
+      ]
+    },
+    "keys": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 11,
+      "items": {
+        "type": "string",
+        "enum": [
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "ArrowUp",
+          "Enter",
+          "Escape",
+          "KeyA",
+          "KeyD",
+          "KeyW",
+          "ShiftLeft",
+          "Space"
+        ]
+      }
+    },
+    "frames": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120
+    }
+  },
+  "required": [
+    "tool",
+    "keys",
+    "frames"
+  ]
+}

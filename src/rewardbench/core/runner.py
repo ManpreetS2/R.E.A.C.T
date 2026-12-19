@@ -43,6 +43,7 @@ from rewardbench.contracts import (
     ModelResponse,
     ResumeError,
     SessionRecord,
+    Split,
     StoredAttempt,
     StoredEpisode,
     StoredError,
@@ -50,12 +51,16 @@ from rewardbench.contracts import (
 from rewardbench.core.budget import BudgetLimiter, _SpendHold
 from rewardbench.core.evaluation import SplitGuard
 from rewardbench.core.history import HistoryBuilder, RevisionHistoryEntry
-from rewardbench.core.ids import canonical_config, config_hash, experiment_id, new_session_id
+from rewardbench.core.ids import canonical_config, config_hash, experiment_id, new_session_id, reject_legacy_restart
 from rewardbench.core.isolation import model_history
 from rewardbench.core.locking import ExperimentRunLock
 from rewardbench.core.seeds import build_seed_schedule
 
 logger = logging.getLogger("rewardbench.runner")
+
+# A fixed starting controller (``metadata.initial_controller``) is recorded under these names, at zero cost.
+FIXED_START_PROVIDER = "scripted"
+FIXED_START_MODEL = "fixed-start"
 
 _TERMINAL = (
     ExperimentStatus.COMPLETED,
@@ -81,6 +86,16 @@ class ExperimentRunner:
         global_budget: BudgetLimiter | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
+        if config.split is not Split.DEVELOPMENT:
+            raise ConfigError(
+                "controller adaptation requires split=development; use rewardbench.heldout "
+                "to score a frozen controller without model calls"
+            )
+        if (config.provider in {"mock", "openai", "google", "anthropic", "xai"}
+                or model.provider == "mock") and (
+            config.provider != model.provider or config.model_id != model.model_id
+        ):
+            raise ConfigError("configured provider/model must match the executing model client")
         self.config = config
         self.model = model
         self.environment = environment
@@ -120,8 +135,10 @@ class ExperimentRunner:
 
     def _run_locked(self) -> ExperimentSummary:
         self.store.initialize()
+        reject_legacy_restart(self.config, self.store)
         self._spec = self.environment.describe()
         self._check_environment()
+        self._check_fixed_start()
         existing = self.store.get_experiment(self.experiment_id)
         if existing is not None:
             if existing.config_hash != config_hash(self.config):
@@ -150,7 +167,7 @@ class ExperimentRunner:
             self._record_error(ErrorPhase.BUDGET, str(exc), exc=exc)
             # A live CLI session call gate pauses the experiment without sealing
             # it as terminal budget_exhausted, so an approved continuation can resume.
-            if getattr(exc, "resource", None) == "live_session_model_calls":
+            if getattr(exc, "resource", None) in ("live_session_model_calls", "aggregate_usd_ceiling"):
                 return self._finish(ExperimentStatus.INTERRUPTED, str(exc))
             return self._finish(ExperimentStatus.BUDGET_EXHAUSTED, str(exc))
         except ExperimentAborted as exc:
@@ -170,6 +187,39 @@ class ExperimentRunner:
                 f"environment id {spec.environment_id!r} does not match "
                 f"config environment_id {self.config.environment_id!r}"
             )
+
+    def fixed_start(self) -> dict[str, Any] | None:
+        """``metadata.initial_controller.controller``: revision 0 flown without a model call, or None."""
+        spec = self.config.metadata.get("initial_controller")
+        if spec is None:
+            return None
+        if not isinstance(spec, Mapping) or not isinstance(spec.get("controller"), Mapping):
+            raise ConfigError("metadata.initial_controller must be a mapping with a 'controller' mapping")
+        return dict(spec["controller"])
+
+    def _check_fixed_start(self) -> None:
+        controller = self.fixed_start()
+        if controller is None:
+            return
+        try:
+            validation = self.environment.validate_policy(controller)
+        except EnvironmentAdapterError as exc:
+            raise ConfigError(f"metadata.initial_controller is not a valid controller: {exc}") from exc
+        if not validation.valid:
+            raise ConfigError(f"metadata.initial_controller is not a valid controller: {validation.error}")
+
+    def _record_fixed_start(self) -> StoredAttempt:
+        """Store the configured revision-0 controller as a scripted, unbilled attempt."""
+        controller = self.fixed_start()
+        assert controller is not None
+        self._block_if_needed(revision=True)
+        self._insert_attempt(
+            revision=0, call_index=0, selected=True, parameters=controller,
+            raw_response=json.dumps(controller, sort_keys=True, separators=(",", ":")),
+            valid=True, validation_error=None, response=None, error=None,
+            provider=FIXED_START_PROVIDER, model_id=FIXED_START_MODEL,
+        )
+        return [item for item in self._attempts_for(0) if item.selected][-1]
 
     def _create_experiment(self) -> None:
         now = _utc_now()
@@ -242,6 +292,8 @@ class ExperimentRunner:
         selected = [item for item in self._attempts_for(revision) if item.selected]
         if selected:
             return selected[-1]
+        if revision == 0 and self.fixed_start() is not None:
+            return self._record_fixed_start()
         max_calls = self.config.max_model_retries + 1
         last_message = "model did not return a controller"
         while True:
@@ -271,7 +323,25 @@ class ExperimentRunner:
             try:
                 try:
                     response = self.model.propose(request)
+                except BudgetExceeded as exc:
+                    # A pre-call refusal (including SessionPaidCallGate) has no
+                    # response and must not create an attempt or spend a call.
+                    if exc.response is not None:
+                        response = exc.response
+                        self._insert_attempt(
+                            revision=revision, call_index=call_index, selected=False,
+                            parameters={}, raw_response=response.raw_text, valid=False,
+                            validation_error=str(exc), response=response, error=str(exc),
+                        )
+                        self._settle_global(
+                            hold, cost_usd=response.estimated_cost_usd,
+                            tokens=response.charged_tokens, model_calls=1,
+                            revisions=1 if new_revision else 0,
+                        )
+                        settled = True
+                    raise
                 except ModelClientError as exc:
+                    response = exc.response
                     last_message = str(exc)
                     give_up = (not exc.retryable) or (call_index + 1 >= max_calls)
                     self._insert_attempt(
@@ -279,18 +349,21 @@ class ExperimentRunner:
                         call_index=call_index,
                         selected=give_up,
                         parameters={},
-                        raw_response="",
+                        raw_response="" if response is None else response.raw_text,
                         valid=False,
                         validation_error=str(exc),
-                        response=None,
+                        response=response,
                         error=str(exc),
                     )
                     self._settle_global(
                         hold,
+                        cost_usd=0.0 if response is None else response.estimated_cost_usd,
+                        tokens=0 if response is None else response.charged_tokens,
                         model_calls=1,
                         revisions=1 if new_revision else 0,
                     )
                     settled = True
+                    self._stop_if_over_budget()
                     if give_up:
                         return self._give_up_model(revision, str(exc))
                     self._record_error(ErrorPhase.MODEL, str(exc), revision=revision, exc=exc)
@@ -451,6 +524,13 @@ class ExperimentRunner:
             error=result.error,
         )
 
+    def request_for(self, revision: int) -> ModelRequest:
+        """The request a model call for ``revision`` would receive, built from stored results only.
+
+        Read-only. ``rewardbench.autopilot`` uses it to quote a call before deciding to make it.
+        """
+        return self._request(revision)
+
     def _request(self, revision: int) -> ModelRequest:
         attempts = self.store.fetch_attempts(self.experiment_id)
         episodes = self.store.fetch_episodes(self.experiment_id)
@@ -503,7 +583,15 @@ class ExperimentRunner:
         validation_error: str | None,
         response: ModelResponse | None,
         error: str | None,
+        provider: str | None = None,
+        model_id: str | None = None,
     ) -> None:
+        if response is None:
+            provider = provider or self.model.provider
+            model_id = model_id or self.model.model_id
+        else:
+            provider = response.provider or self.model.provider
+            model_id = response.model_id or self.model.model_id
         self.store.insert_attempt(
             StoredAttempt(
                 experiment_id=self.experiment_id,
@@ -521,10 +609,11 @@ class ExperimentRunner:
                 total_tokens=0 if response is None else response.charged_tokens,
                 latency_seconds=0.0 if response is None else response.latency_seconds,
                 estimated_cost_usd=0.0 if response is None else response.estimated_cost_usd,
-                model_id=self.model.model_id if response is None else (response.model_id or self.model.model_id),
-                provider=self.model.provider if response is None else (response.provider or self.model.provider),
+                model_id=model_id,
+                provider=provider,
                 error=error,
                 created_at=_utc_now(),
+                usage={} if response is None else dict(response.usage),
             )
         )
 

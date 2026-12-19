@@ -26,7 +26,7 @@ from rewardbench.contracts import (
     ModelRequest,
     Split,
 )
-from rewardbench.prompts import render_messages
+from rewardbench.prompts import PROMPT_TEMPLATE_ID, render_messages
 from rewardbench.providers.backends import resolve_api_key
 from rewardbench.providers.client import build_model_client
 from rewardbench.providers.pricing import PriceQuote, load_catalog, quote_call
@@ -132,6 +132,8 @@ def preflight_live(
     Does not open a provider socket and does not call ``propose``.
     """
 
+    if config.split is not Split.DEVELOPMENT:
+        raise ConfigError("live adaptation requires split=development; use rewardbench.heldout")
     if config.provider == "mock":
         raise ConfigError("live mode requires a real provider; use --mode mock for the scripted model")
     if config.provider not in LIVE_PROVIDERS:
@@ -184,6 +186,12 @@ def preflight_live(
         raise ConfigError(f"{config.provider} API key is empty")
 
     spec = environment.describe()
+    recorded_template = config.metadata.get("prompt_template")
+    if recorded_template is not None and recorded_template != PROMPT_TEMPLATE_ID:
+        raise ConfigError(
+            f"config was generated for prompt template {recorded_template!r} but this code renders "
+            f"{PROMPT_TEMPLATE_ID!r}; regenerate the config (it is a different experiment); refusing live mode"
+        )
     if spec.environment_id != config.environment_id:
         raise ConfigError(
             f"environment id {spec.environment_id!r} does not match config "
@@ -209,6 +217,7 @@ def preflight_live(
     if probe.feedback_condition not in (
         FeedbackCondition.NO_FEEDBACK,
         FeedbackCondition.NUMERICAL_REWARD,
+        FeedbackCondition.REWARD_ONLY,
     ):
         raise ConfigError(f"unsupported feedback_condition {probe.feedback_condition!r}")
     if probe.split not in (Split.DEVELOPMENT, Split.HELD_OUT):
@@ -278,4 +287,8 @@ def is_session_pause(summary_error: str | None, *, status_value: str) -> bool:
     if status_value not in {"interrupted", "budget_exhausted"}:
         return False
     text = summary_error or ""
-    return SESSION_CALL_RESOURCE in text or "live session paid-call limit" in text
+    return (
+        SESSION_CALL_RESOURCE in text
+        or "live session paid-call limit" in text
+        or "aggregate USD ceiling" in text
+    )
