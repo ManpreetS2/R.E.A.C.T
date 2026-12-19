@@ -119,7 +119,7 @@ def test_a_decision_point_must_be_playing():
 # ---------------------------------------------------------------- ranking, ties, correctness endpoint
 def _result(outcomes):
     cands = [O.Candidate((k,), 20) if k else O.Candidate((), 20) for k, _ in outcomes]
-    return O.rank_outcomes(((c, o, 120) for c, (_, o) in zip(cands, outcomes)), checkpoint_sha256="0" * 64, definition="amend-1")
+    return O.rank_outcomes(((c, o, 120) for c, (_, o) in zip(cands, outcomes, strict=True)), checkpoint_sha256="0" * 64, definition="amend-1")
 
 
 def test_every_tied_best_candidate_is_correct_and_order_is_stable():
