@@ -105,6 +105,20 @@
 
 **Checkpoints and sessions.** The Colab VM and disk are temporary. Before a session ends, and periodically during long work, save checkpoints, logs, `runs/` and `reports/` off the VM with their SHA-256 hashes. Record every restart and the checkpoint it resumed from. Report incomplete sessions as incomplete; do not rerun for better results.
 
+#### Execution record — owner authorizations A and B exactly as executed (commit `ba902d95`, preserved verbatim)
+
+The two entries below are the owner's original wording, byte for byte, as it stood at the commit on which the one-time M3 baselines were executed. The combined entry above is this branch's consolidated record; neither replaces the other.
+
+#### P1 v1 final protocol acceptance — 2026-11-05 (owner authorization A)
+
+On **2026-11-05**, I accept `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` at commit **`c6506406d5686d1cabf090d4f353a038eb19d504`** as **protocol P1 v1** (research settings D1–D15 as recorded 2026-11-05, including the credential-SID allowlist and two-condition request-budget baseline amendments). This accepts **the final protocol text only**, and authorizes no API execution, spending, credential access, billing setup, live-flag changes, smoke test, AI session, pre-registration, or merges. The original historical draft remains unchanged.
+
+#### P1 v1 official non-AI scripted-baseline authorization — 2026-11-05 (owner authorization B)
+
+On **2026-11-05**, I authorize recording the official **14 non-AI scripted baselines exactly once** according to `docs/BASELINE_EXECUTION_CARD.md`, with frozen **`plan_sha256 bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`**, `keyset.v2`, game seed 0, 10 planned episodes per run, 8,000 frames per episode, and both `matched-1000` (7 budget-matched runs) and `diagnostic-20000` (7 separately labeled extended diagnostic runs) on the verified Windows PC. Execute at **the clean commit that adds this authorization entry to `PROJECT.md`**, with **`PROJECT.md` as the only file differing from accepted-protocol commit `c6506406d5686d1cabf090d4f353a038eb19d504`**. Check the new commit's cross-platform CI, real Windows isolation tests, frozen plan hash, historical evidence integrity and non-overwriting output directory before execution; preserve and report complete and censored runs, and do not rerun silently. The scripts use **no provider API, model credentials, or spending**. This authorization does **not** cover the real-model technical smoke test, any AI session, live-flag changes, pre-registration, billing, credential access, merges, or any additional run.
+
+**Execution boundary:** These approvals authorize only the specific study protocol and the single 14-run non-AI baseline procedure. Historical research records remain immutable; raw outputs stay private and local, with copy-only backup and hash verification before any cleanup. Maintain `LIVE_CALLS_PERMITTED = False`. This pair of entries is part of the protocol acceptance trail and is not itself research outcome evidence.
+
 ### 0.4 Repository workflow and document authority
 
 1. **`PROJECT.md` is the main living project specification.** Update the *current-direction, decision, roadmap and results* portions whenever an owner-approved mission changes scope. Add dated decision entries; avoid rewriting past experiments to imply a different original hypothesis.
@@ -893,3 +907,25 @@ Relevance: polished screen-only demonstration videos with zooms, cursor emphasis
 
 Decision: small optional references when the genuine visual-play pilot is proven; not a new API-cost or development workstream.
 
+
+## 2026-12-18 baseline result (official non-AI scripted baselines, recorded once)
+
+- Run commit `ba902d95041d4b6fc0021fda12da030b14977e80`; accepted-protocol commit `c6506406d5686d1cabf090d4f353a038eb19d504`; `git diff --stat` between them: `PROJECT.md` only.
+- Run clone: the owner's local clone (path held privately). Verified backup copy: owner-only private cloud folder (path held privately).
+- Plan hash `bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`; planned 14, executed 14, complete: True. Censored by request limit: none.
+- Per run (landings are read from the outcome counts; never pooled across runs or episodes):
+  - `diagnostic-20000_01_idle`: complete; episodes finished/planned 10/10; requests used 112; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_02_key-sweep`: complete; episodes finished/planned 10/10; requests used 859; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_03_seeded-random_seed0`: complete; episodes finished/planned 10/10; requests used 242; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_04_seeded-random_seed1`: complete; episodes finished/planned 10/10; requests used 240; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_05_seeded-random_seed2`: complete; episodes finished/planned 10/10; requests used 227; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_06_seeded-random_seed3`: complete; episodes finished/planned 10/10; requests used 232; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_07_seeded-random_seed4`: complete; episodes finished/planned 10/10; requests used 260; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_01_idle`: complete; episodes finished/planned 10/10; requests used 112; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_02_key-sweep`: complete; episodes finished/planned 10/10; requests used 859; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_03_seeded-random_seed0`: complete; episodes finished/planned 10/10; requests used 242; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_04_seeded-random_seed1`: complete; episodes finished/planned 10/10; requests used 240; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_05_seeded-random_seed2`: complete; episodes finished/planned 10/10; requests used 227; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_06_seeded-random_seed3`: complete; episodes finished/planned 10/10; requests used 232; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_07_seeded-random_seed4`: complete; episodes finished/planned 10/10; requests used 260; outcomes {"crashed":10}; integrity OK; header matches plan.
+- Summary, inventory and file hashes: `baseline-results/2026-12-18-ba902d95/`. Published summary copies replace the owner's local clone path with `<run-clone>` (Git also stores them with LF line endings); the README in that folder gives the exact transform and the SHA-256 lists of both the unscrubbed originals and the published copies. No raw evidence was changed.
