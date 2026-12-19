@@ -35,7 +35,7 @@ blindplay = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-rewardbench = ["py.typed", "storage/schema.sql", "providers/data/*.json", "blindplay/clock.js", "blindplay/player_runtime/*.py"]
+rewardbench = ["py.typed", "storage/schema.sql", "providers/data/*.json", "blindplay/clock.js", "blindplay/clock_state_ext.js", "blindplay/schemas/*.json", "blindplay/player_runtime/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
