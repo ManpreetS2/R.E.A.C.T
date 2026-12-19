@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "react.blindplay.track-b.observation.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol",
+    "seq",
+    "episode",
+    "episode_frame",
+    "episode_frame_budget",
+    "max_episodes",
+    "frames_advanced",
+    "episode_ended",
+    "session_over",
+    "image"
+  ],
+  "properties": {
+    "protocol": {
+      "const": "react.blindplay.player.v2"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "episode": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "episode_frame": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "episode_frame_budget": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "max_episodes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "frames_advanced": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 120
+    },
+    "episode_ended": {
+      "type": "boolean"
+    },
+    "session_over": {
+      "type": "boolean"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "media_type",
+        "width",
+        "height",
+        "sha256",
+        "base64"
+      ],
+      "properties": {
+        "media_type": {
+          "const": "image/png"
+        },
+        "width": {
+          "const": 1280
+        },
+        "height": {
+          "const": 720
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "base64": {
+          "type": "string",
+          "contentEncoding": "base64"
+        }
+      }
+    }
+  }
+}
