@@ -316,3 +316,11 @@ def test_the_two_definitions_can_disagree_which_is_the_reason_for_the_owner_deci
         draft, amend = O.rank(work, early, cands, O.DRAFT_V1), O.rank(work, early, cands, O.AMEND_1)
     keys = lambda r: {x.candidate.id: x.outcome.key for x in r.results}   # noqa: E731
     assert keys(draft) != keys(amend), "the attitude component differs between the two definitions"
+
+
+def test_owner_decision_1_selects_amend_1_which_ranks_upright_best():
+    """Owner decision 1 (2026-12-19): amend-1. Upright (0) must beat the start attitude (-90)."""
+    assert O.OWNER_SELECTED is O.AMEND_1
+    assert O.OWNER_SELECTED.name == "amend-1"
+    assert O.OWNER_SELECTED.attitude(0) == 0
+    assert O.OWNER_SELECTED.attitude(-90) == 90 == O.OWNER_SELECTED.attitude(90)

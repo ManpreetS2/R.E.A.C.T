@@ -30,11 +30,13 @@ Candidates: `draft_candidates()` is the draft's 24 (no keys and the 11 `keyset.v
 
 **Host side only.** Tests prove that nothing a player can reach (contract, client, serve, host, session, referee, gateways, transports) imports the oracle, state capture, adapter or schemas; that the runtime image ships only `player_runtime/*.py`, none of which mention them; that the oracle imports no network or process module; that contract fields carry no oracle data; and that ranking on a second referee leaves the live game's snapshot, clock state, screenshot and request log unchanged. The oracle deliberately reads *privileged* state (the draft calls it a privileged proxy); what is guaranteed is that none of it can reach the player.
 
-### Finding: the draft's attitude term needs an owner decision
+### Finding: the draft's attitude term (owner decision 1: resolved, amend-1)
 
 The draft's attitude component is `abs(((rotation + 90 + 180) % 360) - 180)`. That is **0 at rotation -90 (the start attitude) and 90 at rotation 0**. Upstream lands only when `lander.rotation == 0` (`checkCollisions`), and `rotation` stays in [-90, 90]. As written, the rule ranks the one attitude that cannot land best, which contradicts its purpose. Section 4.2 says failed verification of the rotation convention blocks the evaluation, so this is a blocker, not a nit. `verify_conventions()` checks all of it against the pinned source, and tests pin the finding.
 
 Both definitions are implemented. **Neither is a default; the caller must name one.** `DRAFT_V1` is verbatim. `AMEND_1` uses `abs(rotation)` and is the proposed correction (recommended, because it keeps the draft's structure and only fixes the reference attitude). Choosing is owner decision 1; nothing in the draft text was edited.
+
+**Decision (owner, 2026-12-19): `amend-1` selected.** `oracle.OWNER_SELECTED` is `AMEND_1`; any registered evaluation uses it. `DRAFT_V1` is kept only to reproduce the finding. Decision 2 (24 vs 28 candidates) remains open.
 
 ## 3. Schemas
 

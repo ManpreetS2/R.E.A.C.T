@@ -19,7 +19,8 @@ Attitude term. The draft writes ``abs(((rotation + 90 + 180) % 360) - 180)``, wh
 attitude, and 90 at rotation 0. Upstream lands only at ``rotation == 0`` (``checkCollisions``: ``lander.rotation==0``),
 and ``rotation`` stays in [-90, 90]. The draft rule therefore rewards the one attitude that cannot land. Both
 definitions are implemented, verified against the pinned source in ``verify_conventions``, and **none is a default**:
-the caller must name one. ``AMEND_1`` (``abs(rotation)``) is the proposed correction, pending an owner decision.
+the caller must name one. **Owner decision 1 (2026-12-19): ``AMEND_1`` (``abs(rotation)``) is selected**, exported as
+``OWNER_SELECTED``. ``DRAFT_V1`` stays only so the finding remains reproducible; do not register an evaluation with it.
 """
 
 from __future__ import annotations
@@ -68,6 +69,8 @@ def _draft_attitude(rotation: float) -> float:
 DRAFT_V1 = ScoreDefinition("draft-v1", "abs(((rotation + 90 + 180) % 360) - 180), verbatim from the draft", _draft_attitude)
 AMEND_1 = ScoreDefinition("amend-1", "abs(rotation): 0 is upright, the only attitude upstream can land at", lambda r: abs(r))
 DEFINITIONS = {d.name: d for d in (DRAFT_V1, AMEND_1)}
+# Owner decision 1, recorded 2026-12-19: the attitude term is amend-1. Callers pass this explicitly.
+OWNER_SELECTED = AMEND_1
 
 # Upstream acts only on these (KeyTracker keyCodes 38/32 thrust, 37/39 rotate). The oracle is host side and may know it;
 # the player is never told (the neutral keyset lists all 11 keys).
