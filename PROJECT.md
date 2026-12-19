@@ -867,3 +867,25 @@ Relevance: polished screen-only demonstration videos with zooms, cursor emphasis
 
 Decision: small optional references when the genuine visual-play pilot is proven; not a new API-cost or development workstream.
 
+
+## 2026-12-18 baseline result (official non-AI scripted baselines, recorded once)
+
+- Run commit `ba902d95041d4b6fc0021fda12da030b14977e80`; accepted-protocol commit `c6506406d5686d1cabf090d4f353a038eb19d504`; `git diff --stat` between them: `PROJECT.md` only.
+- Run clone: `C:\Users\sh1ft\.t3\worktrees\react-m3`. Verified backup copy: owner-only private cloud folder (path held privately).
+- Plan hash `bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`; planned 14, executed 14, complete: True. Censored by request limit: none.
+- Per run (landings are read from the outcome counts; never pooled across runs or episodes):
+  - `diagnostic-20000_01_idle`: complete; episodes finished/planned 10/10; requests used 112; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_02_key-sweep`: complete; episodes finished/planned 10/10; requests used 859; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_03_seeded-random_seed0`: complete; episodes finished/planned 10/10; requests used 242; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_04_seeded-random_seed1`: complete; episodes finished/planned 10/10; requests used 240; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_05_seeded-random_seed2`: complete; episodes finished/planned 10/10; requests used 227; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_06_seeded-random_seed3`: complete; episodes finished/planned 10/10; requests used 232; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `diagnostic-20000_07_seeded-random_seed4`: complete; episodes finished/planned 10/10; requests used 260; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_01_idle`: complete; episodes finished/planned 10/10; requests used 112; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_02_key-sweep`: complete; episodes finished/planned 10/10; requests used 859; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_03_seeded-random_seed0`: complete; episodes finished/planned 10/10; requests used 242; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_04_seeded-random_seed1`: complete; episodes finished/planned 10/10; requests used 240; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_05_seeded-random_seed2`: complete; episodes finished/planned 10/10; requests used 227; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_06_seeded-random_seed3`: complete; episodes finished/planned 10/10; requests used 232; outcomes {"crashed":10}; integrity OK; header matches plan.
+  - `matched-1000_07_seeded-random_seed4`: complete; episodes finished/planned 10/10; requests used 260; outcomes {"crashed":10}; integrity OK; header matches plan.
+- Summary, inventory and file hashes: `baseline-results/2026-12-18-ba902d95/`.

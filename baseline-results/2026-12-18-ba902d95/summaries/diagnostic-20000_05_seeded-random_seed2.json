@@ -1,0 +1,248 @@
+{
+  "schema": "react.blindplay.results-summary.v1",
+  "header": {
+    "player_is_ai": false,
+    "label": "scripted NON-AI baseline",
+    "player_label": "isolated scripted:seeded-random script_seed=2 (NOT AI)",
+    "keyset": "keyset.v2",
+    "seed": 0,
+    "script": "seeded-random",
+    "script_seed": 2,
+    "mode": "scripted",
+    "session_dir": "C:\\Users\\sh1ft\\.t3\\worktrees\\react-m3\\runs\\blind-visual\\baselines-2026-12-18-ba902d95\\diagnostic-20000_05_seeded-random_seed2",
+    "max_requests": 20000,
+    "condition": "diagnostic-20000",
+    "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+    "condition_max_requests": 20000,
+    "condition_max_requests_agrees": true
+  },
+  "episodes": [
+    {
+      "episode": 1,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1360,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-353\n\nLOSS OF SIGNAL",
+      "end_seq": 23,
+      "utc": "2026-12-19T00:32:33.745152+00:00",
+      "terminal_fuel": 631.4000000000008,
+      "terminal_altitude": 6.057582387477282
+    },
+    {
+      "episode": 2,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1691,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-397\n\nLOSS OF SIGNAL",
+      "end_seq": 47,
+      "utc": "2026-12-19T00:32:35.112030+00:00",
+      "terminal_fuel": 490.39979230812685,
+      "terminal_altitude": -0.39878282129552645
+    },
+    {
+      "episode": 3,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1303,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-397\n\nCRAFT LOSS DUE TO HUMAN ERROR",
+      "end_seq": 70,
+      "utc": "2026-12-19T00:32:36.395075+00:00",
+      "terminal_fuel": 581.4687194767339,
+      "terminal_altitude": -0.13960664101841758
+    },
+    {
+      "episode": 4,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1542,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-203\n\nLUNAR MODULE DESTROYED",
+      "end_seq": 99,
+      "utc": "2026-12-19T00:32:37.909612+00:00",
+      "terminal_fuel": 735.2000000000006,
+      "terminal_altitude": -0.25185258416831857
+    },
+    {
+      "episode": 5,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1335,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-287\n\nLOSS OF SIGNAL",
+      "end_seq": 121,
+      "utc": "2026-12-19T00:32:39.227828+00:00",
+      "terminal_fuel": 652.9999999999991,
+      "terminal_altitude": -0.30213701918455627
+    },
+    {
+      "episode": 6,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1383,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-259\n\nLUNAR MODULE DESTROYED",
+      "end_seq": 143,
+      "utc": "2026-12-19T00:32:40.494100+00:00",
+      "terminal_fuel": 684.2001329224031,
+      "terminal_altitude": 0.04886149996684708
+    },
+    {
+      "episode": 7,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1331,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-210\n\nLOSS OF SIGNAL",
+      "end_seq": 164,
+      "utc": "2026-12-19T00:32:41.708879+00:00",
+      "terminal_fuel": 725.9999999830582,
+      "terminal_altitude": 2.796057936343459
+    },
+    {
+      "episode": 8,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1399,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-206\n\nLUNAR MODULE DESTROYED",
+      "end_seq": 185,
+      "utc": "2026-12-19T00:32:42.943663+00:00",
+      "terminal_fuel": 733.8000000000005,
+      "terminal_altitude": -0.0010267697041399515
+    },
+    {
+      "episode": 9,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1332,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-208\n\nLUNAR MODULE DESTROYED",
+      "end_seq": 208,
+      "utc": "2026-12-19T00:32:44.259624+00:00",
+      "terminal_fuel": 739.5999999999991,
+      "terminal_altitude": -1.440786408946792
+    },
+    {
+      "episode": 10,
+      "outcome": "crashed",
+      "timed_out": false,
+      "frames": 1374,
+      "native_score": 0,
+      "native_message": "FUEL PENALTY\n-320\n\nCRAFT LOSS DUE TO HUMAN ERROR",
+      "end_seq": 226,
+      "utc": "2026-12-19T00:32:45.376385+00:00",
+      "terminal_fuel": 632.8144115188082,
+      "terminal_altitude": 2.9530897336753696
+    }
+  ],
+  "outcome_counts": {
+    "crashed": 10
+  },
+  "completeness": {
+    "planned_episodes": 10,
+    "censoring": {
+      "max_requests": 20000,
+      "planned_episodes": 10,
+      "finished_episodes": 10,
+      "requests_recorded": 227,
+      "requests_rejected_over_limit": 0,
+      "requests_used": 227,
+      "partial_episode": "unavailable",
+      "flag": "not_censored"
+    },
+    "finished_episodes": 10,
+    "host_status": "closed",
+    "referee_status": "closed",
+    "player_exit_code": 0,
+    "watchdog_fired": false,
+    "stop_reason": "unavailable",
+    "incomplete": false,
+    "flag": "complete",
+    "reasons": []
+  },
+  "integrity": {
+    "ok": true,
+    "checks": {
+      "required_files_present": true,
+      "screenshots_all_present": true,
+      "screenshots_hashes_match_transcript": true,
+      "no_unreferenced_screenshots": true,
+      "episode_start_frames_match": true,
+      "no_transcript_parse_errors": true,
+      "host_and_referee_screenshot_hashes_agree": true,
+      "gateway_chain_valid": true,
+      "replay_reproduced": true
+    },
+    "problems": [],
+    "screenshots_checked": 226,
+    "screenshots_missing": [],
+    "screenshots_mismatched": [],
+    "screenshots_unreferenced": [],
+    "episode_start_frames_mismatched": [],
+    "parse_errors": {
+      "player_transcript": 0,
+      "host_transcript": 0,
+      "episodes": 0,
+      "referee": 0,
+      "gateway_transcript": 0
+    },
+    "gateway_chain": {
+      "valid": true,
+      "records": 0,
+      "note": "empty gateway transcript (no model gateway activity)"
+    },
+    "replay_receipt": {
+      "original": "C:\\Users\\sh1ft\\.t3\\worktrees\\react-m3\\runs\\blind-visual\\baselines-2026-12-18-ba902d95\\diagnostic-20000_05_seeded-random_seed2\\referee",
+      "replay": "(temporary copy, discarded)",
+      "requests": 227,
+      "replayed_requests": 227,
+      "responses_identical": true,
+      "first_mismatch_index": null,
+      "screenshots_compared": 226,
+      "screenshots_identical": 226,
+      "referee_ticks_identical": true,
+      "episodes_identical": true,
+      "stored_screenshots_match_transcripts": true,
+      "provenance_identical": {
+        "upstream_commit": true,
+        "upstream_sha256": true,
+        "clock_js_sha256": true,
+        "seed": true,
+        "viewport": true,
+        "browser": true,
+        "served_files": true
+      },
+      "episode_outcomes": [
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed",
+        "crashed"
+      ],
+      "original_environment": {
+        "id": "apollolander-upstream-fixed-start",
+        "upstream_commit": "0da09dccbadf0d6ee6efcce1f72e9ae206d341d2",
+        "seed": 0,
+        "clock_js_sha256": "19741f92db2fbad824d85a9e1d448fb661f4ffc846ca4a2a84f3acf4f8bdba15"
+      },
+      "original_browser": "156.0.8078.4",
+      "reproduced": true
+    }
+  },
+  "cost": {
+    "available": true,
+    "model_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "charged_usd": "0",
+    "note": "no model gateway: scripted player, nothing was billed"
+  }
+}
