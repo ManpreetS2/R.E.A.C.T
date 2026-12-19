@@ -90,6 +90,12 @@ def extended_candidates() -> tuple[Candidate, ...]:
     return draft_candidates() + extra
 
 
+# Owner decision 2, recorded 2026-12-19: the registered candidate set is the draft's 24.
+# extended_candidates() stays available for reference only.
+def owner_selected_candidates() -> tuple[Candidate, ...]:
+    return draft_candidates()
+
+
 @dataclass(frozen=True)
 class Outcome:
     tier: int

@@ -324,3 +324,11 @@ def test_owner_decision_1_selects_amend_1_which_ranks_upright_best():
     assert O.OWNER_SELECTED.name == "amend-1"
     assert O.OWNER_SELECTED.attitude(0) == 0
     assert O.OWNER_SELECTED.attitude(-90) == 90 == O.OWNER_SELECTED.attitude(90)
+
+
+def test_owner_decision_2_registers_the_drafts_24_candidates():
+    """Owner decision 2 (2026-12-19): the registered set is the draft's 24, not the 28 extension."""
+    chosen = O.owner_selected_candidates()
+    assert len(chosen) == 24
+    assert chosen == O.draft_candidates()
+    assert len(O.extended_candidates()) == 28
