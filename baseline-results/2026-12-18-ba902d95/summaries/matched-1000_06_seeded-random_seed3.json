@@ -9,7 +9,7 @@
     "script": "seeded-random",
     "script_seed": 3,
     "mode": "scripted",
-    "session_dir": "C:\\Users\\sh1ft\\.t3\\worktrees\\react-m3\\runs\\blind-visual\\baselines-2026-12-18-ba902d95\\matched-1000_06_seeded-random_seed3",
+    "session_dir": "<run-clone>\\runs\\blind-visual\\baselines-2026-12-18-ba902d95\\matched-1000_06_seeded-random_seed3",
     "max_requests": 1000,
     "condition": "matched-1000",
     "condition_role": "budget-matched control",
@@ -195,7 +195,7 @@
       "note": "empty gateway transcript (no model gateway activity)"
     },
     "replay_receipt": {
-      "original": "C:\\Users\\sh1ft\\.t3\\worktrees\\react-m3\\runs\\blind-visual\\baselines-2026-12-18-ba902d95\\matched-1000_06_seeded-random_seed3\\referee",
+      "original": "<run-clone>\\runs\\blind-visual\\baselines-2026-12-18-ba902d95\\matched-1000_06_seeded-random_seed3\\referee",
       "replay": "(temporary copy, discarded)",
       "requests": 232,
       "replayed_requests": 232,
