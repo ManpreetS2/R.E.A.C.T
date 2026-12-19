@@ -201,7 +201,7 @@ def _loopback_connection(host: str, port: int, timeout: float) -> http.client.HT
 ConnectionFactory = Callable[[str, int, float], http.client.HTTPConnection]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)   # identity-keyed: the gate record belongs to this exact object
 class OllamaSession:
     authorization: OllamaAuthorization
     server_reported_identity: Mapping[str, Any]
@@ -404,16 +404,17 @@ class OllamaAdapter:
         size = 0
         sock = getattr(getattr(resp, "fp", None), "raw", None)
         sock = getattr(sock, "_sock", None)
-        while True:
+        while not resp.isclosed():
             remaining = deadline - self._monotonic()
             if remaining <= 0:
                 raise TimeoutError("deadline")
             if sock is not None:
                 sock.settimeout(remaining)
-            chunk = resp.read(65536)
+            chunk = resp.read1(65536)   # at most one socket read, so the deadline bounds the whole body
             if not chunk:
                 return b"".join(chunks)
             chunks.append(chunk)
             size += len(chunk)
             if size > MAX_RESPONSE_BYTES:
                 return b"".join(chunks)
+        return b"".join(chunks)
