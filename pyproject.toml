@@ -28,7 +28,7 @@ environments = [
 ]
 blindplay = [
     "playwright==1.66.0",
-    "Pillow>=10",
+    "Pillow>=13.0.0",
 ]
 
 [tool.setuptools.packages.find]
