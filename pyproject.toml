@@ -24,7 +24,7 @@ environments = [
     "gymnasium[box2d]>=1.4.0",
     "numpy>=1.26",
     "imageio>=2.34",
-    "imageio-ffmpeg>=0.5",
+    "imageio-ffmpeg>=0.8.2",
 ]
 blindplay = [
     "playwright==1.66.0",
