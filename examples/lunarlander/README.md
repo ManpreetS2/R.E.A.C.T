@@ -48,6 +48,5 @@ hull contact.
 
 ## Note
 
-This README was written without running the scripts, because Gymnasium was not
-installed in the environment where it was written. The options above come from
-reading the scripts.
+Both scripts have since been run on Linux, including with `--no-video`. A test
+covers `run_development_validation.py --no-video`.

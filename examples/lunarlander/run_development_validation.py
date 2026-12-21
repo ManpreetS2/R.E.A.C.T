@@ -80,7 +80,7 @@ def main() -> None:
             split="development",
             record_dir=output / "demonstrations" / name,
             record_video=bool(args.video),
-            video_seeds=demo_seeds,
+            video_seeds=demo_seeds if args.video else None,
         )
         demonstrations.append({"name": name, **result.to_dict()})
         _print_study(name, result)
