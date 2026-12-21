@@ -93,7 +93,11 @@ python -m pytest tests -q
 node frontend/apollolander/experiment/physics.test.js
 ```
 
-No API key required.
+No API key required. The full suite takes about 5 minutes. If you run it inside a
+managed or cloud shell that sets proxy or cloud-credential variables (`HTTPS_PROXY`,
+`AWS_*`, `ANTHROPIC_BASE_URL`), two safety-gate tests in
+`tests/blindplay/test_local_vlm.py` refuse on purpose and fail; run them in a clean
+environment instead. Details: [docs/INSTALL_VERIFICATION.md](docs/INSTALL_VERIFICATION.md).
 
 Repeat the entire offline demonstration twice in fresh databases, verify SQLite,
 41 flight replays, and report/figure determinism:
