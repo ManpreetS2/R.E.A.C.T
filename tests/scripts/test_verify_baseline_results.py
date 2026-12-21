@@ -250,8 +250,9 @@ def test_timeout_and_early_terminal_are_recomputed():
     assert any("terminal state appears at tick 2" in p for p in problems)
 
 
-def test_replay_skips_cleanly_without_playwright(world):
+def test_replay_skips_cleanly_without_playwright(world, monkeypatch):
     results, raw = world
+    monkeypatch.setitem(sys.modules, "playwright", None)  # "import playwright" now fails, installed or not
     rep = vbr.verify(results, raw, replay=True)
     assert failed(rep) == []
     assert any(s == "SKIP" and n == "replay in fresh Chromium" for s, n, _ in rep.results)
