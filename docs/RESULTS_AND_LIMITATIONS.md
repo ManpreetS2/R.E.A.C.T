@@ -81,7 +81,7 @@ From the documents, not new analysis.
 
 ## 5. What is NOT yet done
 
-- **M3 baselines: executed, but the milestone file still reads open.** `docs/COMPLETION_MILESTONES.json` lists M3 as `earned` 0, `status` "open", with the note "NOT yet executed". The execution is recorded in `PROJECT.md` ("2026-12-18 baseline result") and `baseline-results/`. The file was last re-checked on 2026-12-16, before the run. Updating it, and awarding the points, is the owner's decision; this draft changes neither.
+- **M3 baselines: done.** The owner marked M3 as earned on 2026-12-21 (issue #65); see `docs/COMPLETION_MILESTONES.json`. The raw run files stay private and were not re-hashed for that decision.
 - **M1, real-provider smoke test: not run.** Not authorised; needs owner-only billing, key, reviewed flag commit and terminal confirmation (`docs/COMPLETION_MILESTONES.json`, M1). `LIVE_CALLS_PERMITTED` stays False.
 - **M4, pre-registration: not done** (`docs/COMPLETION_MILESTONES.json`, M4 "Not started"; protocol section 14, "Not done, and not authorized by anything so far").
 - **M5, the formal 10-episode blind study: not run** and not authorised; cumulative cap $1.00 including $0.106019 already spent (`docs/COMPLETION_MILESTONES.json`, M5).
@@ -101,6 +101,6 @@ These concern the separate historical track: a language model editing the parame
 
 ## 7. Before this draft can become the M7 document
 
-1. The owner decides on M3 status in `docs/COMPLETION_MILESTONES.json`.
+1. Done 2026-12-21: the owner marked M3 as earned in `docs/COMPLETION_MILESTONES.json`.
 2. The formal study (M1, M4, M5) is authorised and run by the owner, then replay-verified (M6).
 3. Add a chronological results section with file hashes, a table of AI landings beside the per-run baselines in section 2, and the final limitations; remove the DRAFT banner only on the owner's review.

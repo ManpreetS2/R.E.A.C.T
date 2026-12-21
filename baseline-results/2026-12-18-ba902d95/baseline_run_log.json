@@ -1,0 +1,155 @@
+{
+  "schema": "react.blindplay.baseline-plan.v2",
+  "plan_sha256": "bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd",
+  "conditions": {
+    "matched-1000": 1000,
+    "diagnostic-20000": 20000
+  },
+  "out_root": "runs\\blind-visual\\baselines-2026-12-18-ba902d95",
+  "dry_label": null,
+  "planned_runs": 14,
+  "executed_runs": 14,
+  "complete": true,
+  "runs": [
+    {
+      "name": "01_idle",
+      "subdir": "matched-1000_01_idle",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 112, \"forwarded_to_referee\": 112, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "02_key-sweep",
+      "subdir": "matched-1000_02_key-sweep",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 859, \"forwarded_to_referee\": 859, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "03_seeded-random_seed0",
+      "subdir": "matched-1000_03_seeded-random_seed0",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 242, \"forwarded_to_referee\": 242, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "04_seeded-random_seed1",
+      "subdir": "matched-1000_04_seeded-random_seed1",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 240, \"forwarded_to_referee\": 240, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "05_seeded-random_seed2",
+      "subdir": "matched-1000_05_seeded-random_seed2",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 227, \"forwarded_to_referee\": 227, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "06_seeded-random_seed3",
+      "subdir": "matched-1000_06_seeded-random_seed3",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 232, \"forwarded_to_referee\": 232, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "07_seeded-random_seed4",
+      "subdir": "matched-1000_07_seeded-random_seed4",
+      "condition": "matched-1000",
+      "condition_role": "budget-matched control",
+      "max_requests": 1000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 260, \"forwarded_to_referee\": 260, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "01_idle",
+      "subdir": "diagnostic-20000_01_idle",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 112, \"forwarded_to_referee\": 112, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "02_key-sweep",
+      "subdir": "diagnostic-20000_02_key-sweep",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 859, \"forwarded_to_referee\": 859, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "03_seeded-random_seed0",
+      "subdir": "diagnostic-20000_03_seeded-random_seed0",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 242, \"forwarded_to_referee\": 242, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "04_seeded-random_seed1",
+      "subdir": "diagnostic-20000_04_seeded-random_seed1",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 240, \"forwarded_to_referee\": 240, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "05_seeded-random_seed2",
+      "subdir": "diagnostic-20000_05_seeded-random_seed2",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 227, \"forwarded_to_referee\": 227, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "06_seeded-random_seed3",
+      "subdir": "diagnostic-20000_06_seeded-random_seed3",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 232, \"forwarded_to_referee\": 232, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    },
+    {
+      "name": "07_seeded-random_seed4",
+      "subdir": "diagnostic-20000_07_seeded-random_seed4",
+      "condition": "diagnostic-20000",
+      "condition_role": "extended scripted diagnostic (NOT budget-matched)",
+      "max_requests": 20000,
+      "exit_code": 0,
+      "stdout": "{\"player_lines\": 260, \"forwarded_to_referee\": 260, \"rejected_by_host\": 0, \"model_calls\": 0, \"model_rejected\": 0}",
+      "stderr": ""
+    }
+  ]
+}

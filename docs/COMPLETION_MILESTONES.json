@@ -68,14 +68,14 @@
       "id": "M3",
       "title": "Official non-AI scripted baselines (14 runs)",
       "weight": 5,
-      "earned": 0,
-      "status": "open",
+      "earned": 5,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M2"
       ],
       "criterion": "14 runs recorded once at run SHA ba902d95041d4b6fc0021fda12da030b14977e80 per docs/BASELINE_EXECUTION_CARD.md; plan_sha256 bb527a18…22dd; summary + hashes committed, raw local + off-machine copy",
-      "evidence": "Authorized by PROJECT.md §0.3 Sentence B; NOT yet executed. Needs the verified Windows PC and an owner-chosen private off-machine evidence destination (D15)"
+      "evidence": "baseline-results/2026-12-18-ba902d95: 14 of 14 runs complete, exit code 0, plan hash matches; summaries, hashes, plan and run log committed. Private off-machine copy exists (D15); its plan and run log match the recorded hashes, the raw run files there were not re-hashed. Marked done by the owner on issue #65, 2026-12-21"
     },
     {
       "id": "M1",
