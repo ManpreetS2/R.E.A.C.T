@@ -2,6 +2,8 @@
 
 Audience: a technical reviewer with ~15 minutes. Goal: show the **real** simulator loop, controller proposals, revision history, scores, and replay evidence—without claiming unvalidated LLM success.
 
+Shot list and spoken script for this demo: [DEMO_FOOTAGE_STORYBOARD.md](DEMO_FOOTAGE_STORYBOARD.md).
+
 ## Narrative (30 seconds)
 
 R.E.A.C.T. measures whether numerical rewards change in-context controller revisions versus a matched no-feedback arm. Physics scores the flight. Held-out evaluation freezes the final controller and never calls a model.
