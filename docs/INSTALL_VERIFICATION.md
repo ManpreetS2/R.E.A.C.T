@@ -17,7 +17,7 @@ This is a record of one run. It does not award any milestone points.
 | Upgrade pip | `python -m pip install --upgrade pip` | OK |
 | Install | `python -m pip install -e ".[dev,analysis,environments]"` | OK (gymnasium 1.4.0, numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, pytest 9.2.0, box2d wheel, no compiler needed) |
 | Python tests, as the README says | `python -m pytest tests -q` | 2 failed in the sandbox shell (see below) |
-| Python tests, clean environment | `env -i HOME=$HOME PATH=$PATH .venv/bin/python -m pytest tests` | 1258 passed, 147 skipped, about 5 minutes |
+| Python tests, clean environment | `env -i HOME=$HOME PATH=$PATH .venv/bin/python -m pytest tests` | 1258 passed, 147 skipped on Python 3.12.3; a second independent run on Python 3.13 with all extras (`dev,analysis,environments`) gave 1279 passed, 147 skipped. The passed count depends on the Python version and installed extras; expect roughly 1260 to 1280 passed, about 5 minutes |
 | Physics tests | `node frontend/apollolander/experiment/physics.test.js` | OK (exit 0) |
 | Offline demo, numerical arm | `python -m rewardbench.run --config configs/apollolander_offline_development_numerical.yaml --mode mock` | OK |
 | Offline demo, no-feedback arm | same with `..._nofeedback.yaml` | OK |
