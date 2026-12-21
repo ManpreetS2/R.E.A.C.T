@@ -7,6 +7,7 @@ this repository; it stays in the owner's private evidence storage.
 |---|---|
 | `summaries/*.json` | one summary per run (7 `matched-1000`, 7 `diagnostic-20000`), **published copies** (see below) |
 | `baseline-inventory-2026-12-18-ba902d95.json` | inventory of all 4,613 raw evidence files under `runs/` (path, bytes, SHA-256); unchanged original |
+| `baseline_plan.json`, `baseline_run_log.json` | the plan and run log, byte-identical to the originals (they contain no local paths); their SHA-256 values are in the hashes file below |
 | `baseline-hashes-2026-12-18-ba902d95.txt` | SHA-256 of the **original, unscrubbed** summaries as generated on Windows (CRLF line endings), plus the plan, run log and inventory |
 | `published-summary-hashes-2026-12-18-ba902d95.txt` | SHA-256 of the **published copies** in `summaries/` exactly as stored in Git |
 

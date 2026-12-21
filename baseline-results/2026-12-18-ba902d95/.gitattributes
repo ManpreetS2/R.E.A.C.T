@@ -1,0 +1,3 @@
+# Keep these byte-identical to the hashed originals (CRLF).
+baseline_plan.json -text
+baseline_run_log.json -text
