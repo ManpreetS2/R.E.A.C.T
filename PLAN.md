@@ -1,5 +1,7 @@
 # R.E.A.C.T. development plan
 
+> **Historical (2026-10-24).** The current plan is `PROJECT.md`; the current state is `docs/PROJECT_HANDOFF.md`.
+
 Last updated: 2026-10-24 (independent offline v1 audit)
 Current milestone: offline integration is on `main` via PR #2 at `5e624c7`.
 Independent completion work is on `t3/verify-offline-v1`; see

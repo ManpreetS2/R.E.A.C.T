@@ -1,5 +1,22 @@
 # v1 release integration plan (Mission 017, 2026-11-05)
 
+## State on 2026-12-22 (read this first)
+
+Sections 1 to 8 below are the plan as written before the research line reached `main`. Their topology and open-PR counts are
+history. What holds now:
+
+| Item | State |
+| --- | --- |
+| Stack #12 to #32 | Closed. The research line reached `main` through #50 (2026-12-19), so no separate release PR of the stack is needed |
+| #3 to #11 | Stay open as an archive; not merged (owner, issue #65, 2026-12-21) |
+| Dependabot #58, #61 to #64 | Open; the owner merges |
+| Rule | No v1 tag or release until the results exist; checked work may merge (owner, issue #65) |
+| Off-machine backup of `runs/` | Exists for the M3 baselines (owner, issue #65); the raw files in it were not re-hashed |
+| Still owner-only | Tagging `v1.0.0` and publishing the release, after milestones 1 to 9; deleting any branch |
+
+Of the steps below, §4 step 4 (`pre-v1-main` tag at `5e624c7`) and the rollback in §6 describe a merge that has since
+happened another way.
+
 Nothing in this document was executed against GitHub. **No PR was merged, closed, rebased or retargeted; `main` did not move; no branch was force-pushed.** Every owner approval point is marked **[OWNER]**.
 
 ## 1. Verified topology (read with `gh` and `git` on 2026-11-05)

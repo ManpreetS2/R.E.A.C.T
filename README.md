@@ -99,6 +99,25 @@ managed or cloud shell that sets proxy or cloud-credential variables (`HTTPS_PRO
 `tests/blindplay/test_local_vlm.py` refuse on purpose and fail; run them in a clean
 environment instead. Details: [docs/INSTALL_VERIFICATION.md](docs/INSTALL_VERIFICATION.md).
 
+The blind-play tests drive the real game in a browser and are skipped unless the
+extra is installed:
+
+```bash
+python -m pip install -e ".[dev,blindplay]"
+python -m playwright install chromium
+python -m pytest tests/blindplay -q
+```
+
+The isolated player runtime needs Windows or macOS; on Linux it refuses to start and
+those isolation tests are skipped.
+
+Check the committed non-AI baseline results (raw runs are not in the repository, so
+the checks that need them are reported as skipped):
+
+```bash
+python scripts/verify_baseline_results.py baseline-results/2026-12-18-ba902d95
+```
+
 Repeat the entire offline demonstration twice in fresh databases, verify SQLite,
 41 flight replays, and report/figure determinism:
 
@@ -268,6 +287,9 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 
 | Doc | Contents |
 | --- | --- |
+| `docs/PROJECT_HANDOFF.md` | Current state in one page |
+| `docs/COMPLETION_MILESTONES.json` | Scored v1 milestones and what each one needs |
+| `docs/RESULTS_AND_LIMITATIONS.md` | Draft results: non-AI baselines and the two pilots |
 | `docs/DEMO.md` | Short technical demonstration plan |
 | `docs/FINAL_EVALUATION_PROTOCOL.md` | Burned vs reserved final-eval cohorts |
 | `docs/PILOT_CHECKLIST.md` | First paid LLM call checklist |
@@ -277,7 +299,7 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 | `docs/ANALYSIS.md` | Figures and sessions |
 | `docs/LIMITATIONS.md` | Leakage and fairness |
 | `docs/assets/v1-evidence/` | Tracked figures + sample flight |
-| `PLAN.md` | Engineering roadmap (Agent 4) |
+| `PLAN.md` | Historical engineering roadmap (2026-10-24) |
 | `examples/heldout/README.md` | Freeze / held-out commands |
 | `docs/ZERO_COST_INFERENCE_ASSESSMENT.md` | Zero-cost inference options, incl. Google Colab Free |
 
