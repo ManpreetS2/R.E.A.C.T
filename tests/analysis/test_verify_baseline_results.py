@@ -256,3 +256,9 @@ def test_replay_skips_cleanly_without_playwright(world, monkeypatch):
     rep = vbr.verify(results, raw, replay=True)
     assert failed(rep) == []
     assert any(s == "SKIP" and n == "replay in fresh Chromium" for s, n, _ in rep.results)
+
+
+def test_committed_baseline_results_verify_as_checked_out():
+    """CI runs this on Windows too, where Git converts line endings unless .gitattributes says otherwise."""
+    results = SCRIPT.parents[1] / "baseline-results" / "2026-12-18-ba902d95"
+    assert failed(vbr.verify(results)) == []

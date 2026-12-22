@@ -1,3 +1,5 @@
 # Keep these byte-identical to the hashed originals (CRLF).
 baseline_plan.json -text
 baseline_run_log.json -text
+# The published summaries are hashed as stored in Git (LF); Windows must not convert them on checkout.
+summaries/*.json -text
