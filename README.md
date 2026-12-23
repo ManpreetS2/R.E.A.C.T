@@ -2,6 +2,8 @@
 
 **Reward-Enhanced Adaptive Controller Testing**
 
+New here? [Read it in plain English](docs/EXPLAINED.md), with a free demo page you can build offline.
+
 **Canonical research and development plan: [PROJECT.md](PROJECT.md).** Read it before planning missions; [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) direct coding agents to it. The full Google Docs master plan (all 421 paragraphs, including the owner's October 17 decision) has been migrated there.
 
 **Primary research vision:** Can an AI learn to play the original ApolloLander using only genuine screenshots and bounded keyboard actions after being told "Land the rocket"? That blind gameplay track is **not yet demonstrated**.
@@ -287,6 +289,7 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 
 | Doc | Contents |
 | --- | --- |
+| `docs/EXPLAINED.md` | The project in plain English, with a free offline demo page |
 | `docs/PROJECT_HANDOFF.md` | Current state in one page |
 | `docs/COMPLETION_MILESTONES.json` | Scored v1 milestones and what each one needs |
 | `docs/RESULTS_AND_LIMITATIONS.md` | Draft results: non-AI baselines and the two pilots |
