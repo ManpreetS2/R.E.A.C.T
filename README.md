@@ -118,6 +118,13 @@ the checks that need them are reported as skipped):
 python scripts/verify_baseline_results.py baseline-results/2026-12-18-ba902d95
 ```
 
+Check that a recorded blind-play session's referee record agrees with what the game's own screen showed (replays a
+temporary copy in Chromium; needs the blind-play extra; the session folder is only read):
+
+```bash
+python scripts/check_hud_agreement.py runs/blind-visual/<id>
+```
+
 Repeat the entire offline demonstration twice in fresh databases, verify SQLite,
 41 flight replays, and report/figure determinism:
 
