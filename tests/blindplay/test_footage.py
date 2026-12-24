@@ -39,6 +39,8 @@ def recorded(tmp_path_factory):
         s.handle({"tool": "observe"})
         for keys, frames in ACTS:
             s.handle({"tool": "act", "keys": keys, "frames": frames})
+    (out.parent / "host_session.json").write_text(json.dumps(   # what the host records for a scripted player
+        {"player_is_ai": False, "config": {"mode": "scripted"}, "gateway_session": None}), encoding="utf-8")
     return out
 
 

@@ -318,6 +318,7 @@ class VisionGateway:
         """Provenance for the session record. Contains no secrets: this object never holds any."""
         return {"schema": GATEWAY_SCHEMA, "name": self.name, "is_model": self.is_model, "provider_id": self.config.provider_id,
                 "wire_format": self.adapter.wire_format, "model_id": self.config.model_id, "transport_offline": bool(self.transport.is_offline),
+                "transport_reaches_provider": getattr(self.transport, "reaches_provider", None),   # None: not stated (offline, loopback)
                 "live_calls_permitted": LIVE_CALLS_PERMITTED, "config": self.config.canonical(), "config_sha256": self.config.sha256(),
                 "contract": {"protocol": self.version.protocol, "keyset": self.version.keyset, "tools_sha256": self.tools_sha256},
                 "session_id": self.session_id, "stop_reason": self.stop_reason, "counts": dict(self.counts),

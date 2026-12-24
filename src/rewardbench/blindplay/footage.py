@@ -13,6 +13,7 @@ manifest and the trusted referee record (``session.json`` / ``episodes.jsonl``),
 
     python -m rewardbench.blindplay.footage <session_dir> --out <new_dir> [--every N] [--episode K]
 
+``<session_dir>`` is a host session folder or its ``referee`` folder. A session played by a mock model is labelled as one.
 The input session directory is only read. Output goes to the new ``--out`` directory (never overwritten).
 """
 
@@ -25,10 +26,11 @@ import io
 import json
 import shutil
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from rewardbench.blindplay import referee as referee_mod, replay as replay_mod, serve, session as session_mod
+from rewardbench.blindplay import referee as referee_mod, replay as replay_mod, results, serve, session as session_mod
 
 SCHEMA = "react.blindplay.footage.v1"
 BANNER = "REPLAY OF RECORDED SESSION"
@@ -142,12 +144,15 @@ def _capture_pass(original: Path, work: Path, every: int) -> tuple[list[dict[str
 
 
 # ---------------------------------------------------------------------------- labels and frames
-def build_label(manifest: dict[str, Any], session_sha256: str, episodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """Label facts come from the recorded manifest and referee record only."""
+def build_label(manifest: dict[str, Any], session_sha256: str, episodes: list[dict[str, Any]],
+                host: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Label facts come from the recorded manifests and referee record only. Only the host's says what stood behind the gateway."""
     player = manifest["player"]
-    kind = "AI PLAYER (as recorded)" if player["is_ai"] else "SCRIPTED NON-AI PLAYER (as recorded)"
+    known = results.player_kind(host, manifest)
+    kind = {"mock": results.MOCK_LABEL, "ai": "AI PLAYER (as recorded)", "scripted": "SCRIPTED NON-AI PLAYER (as recorded)",
+            "unknown": "PLAYER TYPE UNKNOWN (host record missing or inconsistent)"}[known]
     return {"banner": BANNER, "session_sha256_prefix": session_sha256[:12], "player_label": player["label"],
-            "player_is_ai": bool(player["is_ai"]), "player_kind": kind,
+            "player_is_ai": None if known == "unknown" else bool(player["is_ai"]), "player_kind": kind, "mock_model": known == "mock",
             "outcomes": {e["episode"]: e["outcome"] for e in episodes}}
 
 
@@ -208,6 +213,9 @@ def _tool_versions(browser: str) -> dict[str, Any]:
 def render(session_dir: Path, out: Path, *, every: int = 1, episode: int | None = None, fps: int = 30,
            card_seconds: float = 2.0) -> dict[str, Any]:
     session_dir, out = Path(session_dir), Path(out)
+    input_name = session_dir.name
+    if not (session_dir / "session.json").is_file() and (session_dir / "referee" / "session.json").is_file():
+        session_dir = session_dir / "referee"      # a host session folder, as results and check_hud_agreement take it
     if every < 1:
         raise ValueError("--every must be >= 1")
     for name in ("session.json", "player_transcript.jsonl", "referee.jsonl", "episodes.jsonl"):
@@ -232,46 +240,50 @@ def render(session_dir: Path, out: Path, *, every: int = 1, episode: int | None 
         frames, check = _capture_pass(copy, work / "capture", every)
         if check["capture_pass_mismatches"]:
             raise FootageRefused("capture pass differs from the recording: " + "; ".join(check["capture_pass_mismatches"][:5]))
-        label = build_label(manifest, session_sha, episodes)
+        host = results._read_json(session_dir.resolve().parent / "host_session.json")
+        label = build_label(manifest, session_sha, episodes, host)
         episode_numbers = sorted({f["episode"] for f in frames})
         if episode is not None:
             if episode not in episode_numbers:
                 raise FootageRefused(f"episode {episode} is not in the recorded session (has {episode_numbers})")
             episode_numbers = [episode]
         cards = max(1, round(fps * card_seconds))
-        images: list[Any] = []
         kinds: list[str] = []
-
-        def add(img: Any, kind: str) -> None:
-            images.append(img)
-            kinds.append(kind)
+        frame_hashes: list[str] = []
         intro = [BANNER, f"session {label['session_sha256_prefix']}", label["player_kind"],
                  f"player: {label['player_label']}", f"episodes recorded: {len(episodes)}   "
                  f"outcomes: " + ", ".join(f"{k}={v}" for k, v in label["outcomes"].items())]
-        for _ in range(cards):
-            add(compose(None, label, None, "card", intro), "title_card")
-        for ep in episode_numbers:
-            ep_card = [f"{BANNER}  -  EPISODE {ep}", f"recorded outcome: {label['outcomes'].get(ep, 'n/a')}",
-                       label["player_kind"]]
-            for _ in range(max(1, cards // 2)):
-                add(compose(None, label, ep, "card", ep_card), "episode_card")
-            for f in (f for f in frames if f["episode"] == ep):
-                add(compose(f["png"], label, ep, f["kind"]), "game")
         import numpy as np
-        arrays = [np.asarray(im) for im in images]
-        frame_hashes = [hashlib.sha256(a.tobytes()).hexdigest() for a in arrays]
-        rendered = _write_output(out, arrays, fps)
+
+        def rendered_frames() -> Iterator[Any]:
+            """One frame at a time: a whole study held at once would need tens of gigabytes."""
+            def one(kind: str, *args: Any) -> Any:
+                array = np.asarray(compose(*args))
+                kinds.append(kind)
+                frame_hashes.append(hashlib.sha256(array.tobytes()).hexdigest())
+                return array
+            for _ in range(cards):
+                yield one("title_card", None, label, None, "card", intro)
+            for ep in episode_numbers:
+                ep_card = [f"{BANNER}  -  EPISODE {ep}", f"recorded outcome: {label['outcomes'].get(ep, 'n/a')}",
+                           label["player_kind"]]
+                for _ in range(max(1, cards // 2)):
+                    yield one("episode_card", None, label, ep, "card", ep_card)
+                for f in (f for f in frames if f["episode"] == ep):
+                    yield one("game", f["png"], label, ep, f["kind"])
+
+        rendered = _write_output(out, rendered_frames(), fps)
         sidecar = {
-            "schema": SCHEMA, "input_session_dir_name": session_dir.name, "input_session_json_sha256": session_sha,
+            "schema": SCHEMA, "input_session_dir_name": input_name, "input_session_json_sha256": session_sha,
             "label": {**label, "outcomes": {str(k): v for k, v in label["outcomes"].items()},
                       "label_text_line1_example": _footer_lines(label, episode_numbers[0], "game")[0],
                       "label_text_line2_example": _footer_lines(label, episode_numbers[0], "game")[1]},
             "replay_receipt": {k: v for k, v in receipt.items() if k not in ("original", "replay")},
             "capture_check": check, "every": every, "episode_filter": episode, "fps": fps,
-            "frame_count": len(images), "game_frame_count": kinds.count("game"),
-            "card_frame_count": len(images) - kinds.count("game"), "acts": _count_acts(session_dir),
+            "frame_count": len(kinds), "game_frame_count": kinds.count("game"),
+            "card_frame_count": len(kinds) - kinds.count("game"), "acts": _count_acts(session_dir),
             "frames_sha256": hashlib.sha256("".join(frame_hashes).encode()).hexdigest(),
-            "frame_size": [images[0].width, images[0].height], "tool_versions": _tool_versions(manifest["software"]["browser"]),
+            "frame_size": [FRAME_W, FRAME_H + FOOTER_HEIGHT], "tool_versions": _tool_versions(manifest["software"]["browser"]),
             "output_format": rendered["format"], "output_file": rendered["file"], "output_sha256": rendered["sha256"],
         }
         (out / "footage.json").write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8")
@@ -289,7 +301,7 @@ def _count_acts(session_dir: Path) -> int:
                if isinstance(e.get("request"), dict) and e["request"].get("tool") == "act")
 
 
-def _write_output(out: Path, arrays: list[Any], fps: int) -> dict[str, Any]:
+def _write_output(out: Path, arrays: Iterator[Any], fps: int) -> dict[str, Any]:
     try:
         import imageio.v2 as imageio
         import imageio_ffmpeg  # noqa: F401
