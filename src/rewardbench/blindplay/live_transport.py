@@ -406,6 +406,8 @@ class AnthropicLiveTransport:
         self.authorized_config_sha256 = authorization.config_sha256
         self._secret = secret
         self._connect = connection_factory
+        # recorded with every session: a rehearsal against a test server must never pass for a real model's session
+        self.reaches_provider = connection_factory is _https_connection
         self.requests_sent = 0
 
     def __repr__(self) -> str:
