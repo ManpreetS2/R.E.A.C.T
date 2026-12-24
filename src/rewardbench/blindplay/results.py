@@ -21,6 +21,7 @@ from rewardbench.blindplay import model_gateway, replay as replay_mod
 UNAVAILABLE = "unavailable"
 TIMEOUT_OUTCOME = "frame_budget_exhausted"
 CENSORED = "CENSORED_BY_REQUEST_LIMIT"
+MOCK_LABEL = "MOCK MODEL - NOT AI, NOT A RESULT"
 BUDGET_REJECTION = "request budget exhausted"   # session.Session.handle: later requests are refused, the session is not ended
 
 
@@ -62,6 +63,12 @@ def _get(d: Any, *keys: str) -> Any:
             return UNAVAILABLE
         d = d[k]
     return UNAVAILABLE if d is None else d
+
+
+def is_mock_model(host: dict[str, Any] | None) -> bool:
+    """Whether the recorded gateway talked to a mock instead of a model, from the host's own manifest."""
+    return (_get(host, "gateway_session", "transport_offline") is True or _get(host, "gateway_session", "ledger_mode") == "offline-mock"
+            or _get(host, "gateway_session", "transport_reaches_provider") is False)
 
 
 def _condition(root: Path) -> dict[str, Any]:
@@ -138,7 +145,10 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         if len(known) > 1:
             problems.append("host and referee manifests disagree on player_is_ai")
     label = {True: "AI session", False: "scripted NON-AI baseline"}.get(is_ai, "player type unavailable")
-    header = {"player_is_ai": is_ai, "label": label, "player_label": _get(rsess, "player", "label"),
+    mock_model = is_mock_model(host)
+    if mock_model:
+        label = MOCK_LABEL
+    header = {"player_is_ai": is_ai, "label": label, "mock_model": mock_model, "player_label": _get(rsess, "player", "label"),
               "keyset": _get(rsess, "player_contract", "keyset"), "seed": _get(rsess, "environment", "seed"),
               "script": _get(host, "config", "script"), "script_seed": _get(host, "config", "script_seed"),
               "mode": _get(host, "config", "mode"), "session_dir": str(root),
@@ -180,6 +190,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         why.append("planned episode count unavailable")
     elif len(rows) < planned:
         why.append(f"only {len(rows)} of {planned} planned episodes recorded")
+    if [r["episode"] for r in rows] != list(range(1, len(rows) + 1)):
+        why.append(f"episode numbers are not 1 to {len(rows)} once each: {[r['episode'] for r in rows]}")
     if host_status != "closed":
         why.append(f"host status {host_status!r} (not 'closed')")
     if ref_status != "closed":
@@ -192,7 +204,7 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         if _get(host, key) != UNAVAILABLE:
             why.append(f"{key}: {_get(host, key)}")
     stop_reason = _get(host, "gateway_session", "stop_reason")
-    if stop_reason != UNAVAILABLE:
+    if stop_reason not in (UNAVAILABLE, "session_over"):   # session_over is the normal end; the checks above catch a short study
         why.append(f"gateway stop reason: {stop_reason}")
     censoring = _censoring(rsess, _read_jsonl(ref / "player_transcript.jsonl")[0], _read_jsonl(ref / "referee.jsonl")[0],
                            planned, len(rows))
@@ -290,14 +302,17 @@ def _cost(host: dict[str, Any] | None, records: list[dict[str, Any]] | None, is_
     if records is None:
         return {"available": False, "note": "gateway_transcript.jsonl " + UNAVAILABLE}
     tokens = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
-    calls = 0
+    attempts = calls = 0
     for r in records:
-        usage = r.get("usage")
+        outcome = r.get("outcome") if isinstance(r.get("outcome"), dict) else {}
+        attempts += r.get("event") == "model_call" and outcome.get("kind") != "refused_before_call"
+        usage = outcome.get("usage")
         if isinstance(usage, dict):
             calls += 1
             for k in tokens:
                 tokens[k] += int(usage.get(k, 0) or 0)
-    return {"available": True, "model_calls_with_usage": calls, **tokens,
+    note = {"note": "mock model: made-up prices, no money was spent"} if is_mock_model(host) else {}
+    return {"available": True, **note, "model_calls": attempts, "model_calls_with_usage": calls, **tokens,
             "charged_usd": chain.get("charged_usd", UNAVAILABLE) if isinstance(chain, dict) else UNAVAILABLE,
             "gateway_manifest_charged_usd": _get(host, "gateway_session", "charged_usd")}
 

@@ -1,0 +1,238 @@
+"""Offline rehearsal of the study's reporting path (M5 to M8) with the mock provider. **No model, no network, no money.**
+
+The first half uses hand-built records and runs everywhere. The second half plays ten real episodes through the real sandbox and
+browser with a scripted mock, then runs the results, HUD and footage tools on them. All output goes to tmp_path.
+"""
+from __future__ import annotations
+
+import gc
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import weakref
+from pathlib import Path
+
+import pytest
+
+from rewardbench.blindplay import footage, host as host_mod, isolation, model_gateway as mg, model_providers as mp, results, spend_ledger as sl
+
+MOCK = "MOCK MODEL - NOT AI, NOT A RESULT"
+
+
+def _browser_reason() -> str | None:
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            p.chromium.launch().close()
+    except Exception as exc:  # noqa: BLE001
+        return f"browser unavailable: {str(exc).splitlines()[0]}"
+    return None
+
+
+_REASON = isolation.supported() or _browser_reason()
+if _REASON and os.environ.get("REACT_REQUIRE_ISOLATION") == "1":
+    raise RuntimeError(f"REACT_REQUIRE_ISOLATION=1 but {_REASON}")
+needs_sandbox = pytest.mark.skipif(_REASON is not None, reason=_REASON or "")
+
+
+# ---------------------------------------------------------------- hand-built records
+def _hand_built(root: Path, *, episodes=(1, 2), planned=2, is_ai=False, stop="session_over", **gateway) -> Path:
+    ref = root / "referee"
+    ref.mkdir(parents=True)
+    records = []
+
+    def sink(record):
+        records.append(record)
+
+    ledger = sl.SpendLedger(root.parent / f"{root.name}-ledger.jsonl", mode=sl.MODE_OFFLINE_MOCK)
+    config = mg.GatewayConfig(provider_id="offline-mock", model_id="mock-vision-0", pricing=mg.ModelPricing("0.10", "0.50", source="MOCK"),
+                              session_cap_usd="1", cumulative_cap_usd="1")
+    provider = mp.MockVisionProvider([{"text": "a", "usage": {"input_tokens": 1000, "output_tokens": 20}},
+                                      mp.TransportResponse(429, {}), {"text": "b", "usage": {"input_tokens": 500, "output_tokens": 7}}])
+    gw = mg.VisionGateway(config, mp.MockAdapter(), mp.OfflineTransport(provider), ledger, session_id=root.name, sink=sink, sleep=lambda s: None)
+    gw._messages.append({"role": "user", "content": [{"type": "text", "text": "x"}]})
+    gw.turn()
+    gw.turn()
+    gw.stop(stop)
+    (root / "gateway_transcript.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    (root / "host_session.json").write_text(json.dumps({
+        "status": "closed", "player_exit_code": 0, "watchdog_fired": False, "player_is_ai": is_ai, "config": {"mode": "model"},
+        "gateway_session": {**gw.manifest(), **gateway}}), encoding="utf-8")
+    (ref / "session.json").write_text(json.dumps({
+        "status": "closed", "budgets": {"max_episodes": planned, "max_requests": 1000}, "counts": {"requests": 30},
+        "player": {"is_ai": is_ai, "label": "pytest"}, "software": {"browser": "none"}}), encoding="utf-8")
+    (ref / "episodes.jsonl").write_text("".join(json.dumps({"episode": n, "outcome": "crashed", "utc": f"t{i}"}) + "\n"
+                                                for i, n in enumerate(episodes)), encoding="utf-8")
+    for path in (root / "host_transcript.jsonl", ref / "player_transcript.jsonl", ref / "referee.jsonl"):
+        path.write_text("", encoding="utf-8")
+    return root
+
+
+def test_a_study_that_finished_all_its_episodes_is_complete(tmp_path):
+    c = results.summarize(_hand_built(tmp_path / "s"))["completeness"]
+    assert c["flag"] == "complete", c["reasons"]
+
+
+def test_a_study_stopped_by_a_rule_is_still_incomplete(tmp_path):
+    c = results.summarize(_hand_built(tmp_path / "s", episodes=(1,), stop="model_call_limit"))["completeness"]
+    assert c["incomplete"] and "gateway stop reason: model_call_limit" in c["reasons"]
+    c = results.summarize(_hand_built(tmp_path / "short", episodes=(1,)))["completeness"]
+    assert c["incomplete"] and any("1 of 2" in r for r in c["reasons"]), "session_over alone never makes a short study complete"
+
+
+@pytest.mark.parametrize("episodes", [(1, 1), (1, 3), (2, 3)])
+def test_repeated_or_missing_episode_numbers_are_not_a_complete_study(tmp_path, episodes):
+    c = results.summarize(_hand_built(tmp_path / "s", episodes=episodes))["completeness"]
+    assert c["incomplete"] and any("episode numbers" in r for r in c["reasons"])
+
+
+def test_token_totals_come_from_the_gateway_transcript(tmp_path):
+    cost = results.summarize(_hand_built(tmp_path / "s"))["cost"]
+    assert (cost["model_calls"], cost["model_calls_with_usage"], cost["input_tokens"], cost["output_tokens"]) == (3, 2, 1500, 27)
+
+
+def test_a_mock_model_session_is_never_labelled_a_baseline_or_an_ai_result(tmp_path):
+    s = results.summarize(_hand_built(tmp_path / "offline"))
+    assert s["header"]["label"] == MOCK and s["header"]["mock_model"] is True
+    assert "mock" in s["cost"]["note"].lower()
+    text = results.render_text(s)
+    assert MOCK in text and "BASELINE" not in text and "AI SESSION" not in text
+    # the live code path against a test server records an AI player; the transport says it never reached the provider
+    s = results.summarize(_hand_built(tmp_path / "server", is_ai=True, transport_offline=False, ledger_mode="live", transport_reaches_provider=False))
+    assert s["header"]["label"] == MOCK
+    s = results.summarize(_hand_built(tmp_path / "real", is_ai=True, transport_offline=False, ledger_mode="live", transport_reaches_provider=True))
+    assert s["header"]["label"] == "AI session" and s["header"]["mock_model"] is False
+
+
+def test_only_the_official_connection_counts_as_reaching_the_provider():
+    from rewardbench.blindplay import live_transport as lt
+    transport = lambda connect: lt.AnthropicLiveTransport(type("A", (), {"config_sha256": "0"})(), None, connect)  # noqa: E731
+    assert transport(lt._https_connection).reaches_provider is True
+    assert transport(lambda timeout: None).reaches_provider is False
+
+
+# ---------------------------------------------------------------- footage, with the browser passes replaced
+@pytest.fixture
+def no_browser(monkeypatch):
+    Image = pytest.importorskip("PIL.Image")
+    pytest.importorskip("numpy")
+    buffer = io.BytesIO()
+    Image.new("RGB", (footage.FRAME_W, footage.FRAME_H)).save(buffer, "PNG")
+    frames = [{"kind": "tick", "png": buffer.getvalue(), "tick": i, "episode": 1} for i in range(40)]
+    monkeypatch.setattr(footage.replay_mod, "replay", lambda copy: {"reproduced": True})
+    monkeypatch.setattr(footage, "_capture_pass", lambda original, work, every: (frames, {"capture_pass_mismatches": []}))
+
+
+def test_footage_of_a_mock_session_is_labelled_mock_from_either_folder(tmp_path, no_browser):
+    root = _hand_built(tmp_path / "s")
+    for number, given in enumerate((root, root / "referee")):   # the session folder the other tools take, or its referee folder
+        side = footage.render(given, tmp_path / f"out{number}", every=1, fps=10)
+        assert side["label"]["player_kind"] == MOCK and side["label"]["mock_model"] is True
+        assert MOCK in side["label"]["label_text_line1_example"]
+
+
+def test_footage_does_not_call_an_unconfirmed_player_simply_ai(tmp_path, no_browser):
+    root = _hand_built(tmp_path / "s", is_ai=True)
+    (root / "host_session.json").unlink()
+    assert "host record missing" in footage.render(root / "referee", tmp_path / "out")["label"]["player_kind"]
+
+
+def test_footage_does_not_hold_every_frame_in_memory(tmp_path, no_browser, monkeypatch):
+    """Ten study episodes are thousands of 1280x800 frames, tens of gigabytes if they are all kept."""
+    made, most, real = [], [0], footage.compose
+
+    def counted(*args, **kwargs):
+        image = real(*args, **kwargs)
+        made.append(weakref.ref(image))
+        gc.collect()
+        most[0] = max(most[0], sum(r() is not None for r in made))
+        return image
+
+    monkeypatch.setattr(footage, "compose", counted)
+    side = footage.render(_hand_built(tmp_path / "s") / "referee", tmp_path / "out", fps=5)
+    assert side["frame_count"] == len(side["frame_hashes"]) >= 40 and most[0] <= 4
+
+
+# ---------------------------------------------------------------- ten real episodes, real sandbox, mock model
+def _act(call_id, keys=(), frames=120):
+    return {"id": call_id, "name": "act", "arguments": {"keys": list(keys), "frames": frames}}
+
+
+def _study(base: Path, *, max_model_calls: int = 150) -> Path:
+    counter = iter(range(100000))
+    script = [{"text": "looking", "tool_calls": [{"id": "o", "name": "observe", "arguments": {}}]}, mp.TransportResponse(429, {}, {"retry-after": "1"}),
+              mp.TransportResponse(500, {}), {"text": "no tool"}, {"tool_calls": [{"id": "h", "name": "read_file", "arguments": {}}]},
+              mp.TransportTimeout("mock"), {"tool_calls": [_act("k", ["ArrowUp"], 30)]}]
+    config = mg.GatewayConfig(provider_id="offline-mock", model_id="mock-vision-0", pricing=mg.ModelPricing("0.10", "0.50", source="MOCK"),
+                              session_cap_usd="0.893981", cumulative_cap_usd="1.00", max_model_calls=max_model_calls)
+    provider = mp.MockVisionProvider(script, default=lambda wire: {"tool_calls": [_act(f"i{next(counter)}")]})
+    ledger = sl.SpendLedger(base / "mock_ledger.jsonl", mode=sl.MODE_OFFLINE_MOCK)
+    gateway = mg.VisionGateway(config, mp.MockAdapter(), mp.OfflineTransport(provider), ledger, session_id="study", sleep=lambda s: None)
+    out = base / "study"
+    host_mod.Host(host_mod.HostConfig(out=out, mode="model", keyset=config.keyset, max_episodes=config.max_episodes,
+                                      episode_frame_budget=config.episode_frame_budget, max_wall_seconds=config.max_wall_seconds,
+                                      max_requests=config.max_game_requests, player_label="rehearsal: mock provider (NOT A MODEL)"),
+                  gateway=gateway).run()
+    return out
+
+
+@pytest.fixture(scope="module")
+def study(tmp_path_factory) -> Path:
+    if _REASON:
+        pytest.skip(_REASON)
+    return _study(tmp_path_factory.mktemp("mock-study"))
+
+
+def _hud_check(session: Path) -> dict:
+    path = Path(__file__).resolve().parents[2] / "scripts" / "check_hud_agreement.py"
+    spec = importlib.util.spec_from_file_location("hud_for_rehearsal", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module.check(module.referee_dir(session))
+
+
+def _digest(root: Path) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@needs_sandbox
+def test_ten_mock_episodes_pass_verification_reporting_and_footage(study, tmp_path):
+    before = _digest(study)
+    s = results.summarize(study, run_replay=True)
+    assert s["completeness"]["flag"] == "complete", s["completeness"]["reasons"]
+    assert [r["episode"] for r in s["episodes"]] == list(range(1, 11)) and s["integrity"]["ok"], s["integrity"]
+    assert s["header"]["label"] == MOCK and s["cost"]["input_tokens"] > 0
+    hud = _hud_check(study)
+    assert hud["ok"] and hud["episodes_checked"] == 10, hud["episodes"]
+    side = footage.render(study, tmp_path / "clip", every=60, episode=3)
+    assert side["label"]["player_kind"] == MOCK and side["game_frame_count"] > 5
+    assert _digest(study) == before, "the recorded evidence is only read"
+
+
+@needs_sandbox
+def test_a_lost_episode_is_caught_by_every_check(study, tmp_path):
+    copy = tmp_path / "lost"
+    shutil.copytree(study, copy)
+    path = copy / "referee" / "episodes.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text("".join(lines[:4] + lines[5:]), encoding="utf-8")
+    s = results.summarize(copy, run_replay=True)
+    assert s["completeness"]["incomplete"] and not s["integrity"]["ok"]
+    assert not _hud_check(copy)["ok"]
+    with pytest.raises(footage.FootageRefused):
+        footage.render(copy, tmp_path / "clip", every=60)
+
+
+@needs_sandbox
+def test_a_study_cut_short_mid_episode_is_reported_and_still_replays(tmp_path):
+    session = _study(tmp_path, max_model_calls=24)
+    s = results.summarize(session, run_replay=True)
+    assert s["completeness"]["stop_reason"] == "model_call_limit" and s["completeness"]["incomplete"]
+    assert 1 <= len(s["episodes"]) < 10 and s["integrity"]["ok"], s["integrity"]
+    assert _hud_check(session)["ok"]
+    assert footage.render(session, tmp_path / "clip", every=60)["label"]["mock_model"] is True
