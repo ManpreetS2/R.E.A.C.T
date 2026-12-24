@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "In-context reward-driven LLM adaptation benchmark. Compares how models adapt from numerical rewards without weight updates."
 requires-python = ">=3.11"
 dependencies = [
-    "PyYAML>=6.0.1",
+    "PyYAML>=6.0.5",
 ]
 
 [project.optional-dependencies]
