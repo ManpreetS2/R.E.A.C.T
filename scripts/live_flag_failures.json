@@ -33,7 +33,10 @@
     "test_ollama_adapter.py::test_the_wall_time_cap_stops_the_run_as_incomplete",
     "test_ollama_adapter.py::test_up_to_four_screenshots_have_no_marker"
   ],
-  "sandbox_systems": [
+  "windows_and_macos": [
     "test_local_vlm.py::test_complete_local_loopback_path_in_sandbox"
+  ],
+  "windows_only": [
+    "test_ollama_isolation.py::test_the_host_reaches_the_same_endpoint_through_the_adapter_while_the_player_cannot"
   ]
 }
