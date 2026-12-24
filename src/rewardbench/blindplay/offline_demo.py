@@ -96,7 +96,8 @@ def audit_session(session: Path, ledger_path: Path) -> dict[str, Any]:
             "max_images_in_a_call": max_images, "privileged_words_sent": sorted(set(leaks)), "session_charged_usd": str(charged),
             "ledger_spent_usd": str(state.spent), "ledger_committed_usd": str(state.committed),
             "ledger_open_reservations": sorted(state.open_reservations),
-            "ledger_matches_transcript": chain.get("charged_usd") is not None
+            # never True while anything is unsettled: an open charge may be a call whose record was lost in a crash
+            "ledger_matches_transcript": not state.open_reservations and not unreadable and chain.get("charged_usd") is not None
             and spend_ledger.usd(chain["charged_usd"]) == charged}
 
 

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 SCHEMA = "react.blindplay.spend-ledger.v1"
 MODE_OFFLINE_MOCK = "offline-mock"
@@ -123,6 +123,7 @@ class SpendLedger:
             raise ValueError(f"unknown ledger mode {mode!r}")
         self.path = Path(path)
         self.mode = mode
+        self._witness: Callable[[str, Decimal], None] | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with _locked(self.path):
             records, tip, torn = self._read()
@@ -174,6 +175,8 @@ class SpendLedger:
             f.write(prefix + _canonical(dict(body, sha256=digest)) + b"\n")
             f.flush()
             os.fsync(f.fileno())
+        if self._witness is not None:
+            self._witness(digest, self._state(self._read()[0]).committed)
         return digest
 
     @staticmethod
@@ -214,6 +217,23 @@ class SpendLedger:
     def state(self) -> LedgerState:
         with _locked(self.path):
             return self._state(self._read()[0])
+
+    def follow(self, witness: Callable[[str, Decimal], None], *, seen: Iterable[str]) -> None:
+        """Tell ``witness`` the chain tip and the committed total, now and after every entry, so that an older copy of this
+        file can be recognised later. ``seen`` are tips witnessed before; one that is not in this chain is refused.
+        If the witness raises, so does the operation: a reservation that nobody witnessed never becomes a call."""
+        with _locked(self.path):
+            records, tip, _ = self._read()
+            if not set(seen) <= {r["sha256"] for r in records}:
+                raise LedgerCorrupt(f"{self.path.name} is an older or different copy: it lacks entries recorded earlier")
+            self._witness = witness
+            witness(tip, self._state(records).committed)
+
+    def record_console_total(self, amount: Any) -> None:
+        """What a person read in the provider's Console before a session. It is evidence and changes no total."""
+        with _locked(self.path):
+            _, tip, torn = self._read()
+            self._append({"event": "console_total_confirmed", "amount_usd": str(usd(amount))}, tip, torn)
 
     def record_opening_balance(self, amount: Any, note: str) -> None:
         """Spending recorded elsewhere that counts toward the cumulative cap. Only into an unused ledger."""

@@ -4,7 +4,8 @@
     python -m rewardbench.blindplay.live_session run --authorization FILE --credential FILE --ledger FILE --out DIR
 
 ``template`` prints the provisional authorization for the owner to review, change and fill in. Printing it approves nothing.
-``run`` needs an open gate (see ``live_transport``) and then a person typing an exact sentence at a real terminal, so no
+``run`` needs an open gate (see ``live_transport``) and then a person at a real terminal, who types the total already spent
+according to the provider's Console (local files cannot show every lost record) and then an exact sentence, so no
 script or automated agent can start spending on its own.
 """
 
@@ -12,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
 
-from rewardbench.blindplay import host as host_mod, live_transport, model_gateway, offline_demo
+from rewardbench.blindplay import host as host_mod, live_transport, model_gateway, offline_demo, spend_ledger
 
 
 def template() -> dict[str, Any]:
@@ -39,6 +42,25 @@ def require_human(auth: live_transport.LiveAuthorization, *, stdin: TextIO, stdo
     stdout.flush()
     if stdin.readline().rstrip("\r\n") != sentence:
         raise live_transport.LiveGateRefused("not confirmed")
+
+
+def confirm_console_total(session: live_transport.LiveSession, *, stdin: TextIO, stdout: TextIO) -> None:
+    """Compare the ledger with the provider's own total: the only check that still works when every local record is gone."""
+    if not stdin.isatty():
+        raise live_transport.LiveGateRefused("a person must state the Console total at a real terminal; input is not a terminal")
+    state = session.ledger.state()
+    known = state.committed - state.opening   # the opening balance was spent at another provider
+    stdout.write("Open the Anthropic Console (Usage and Cost) and add up everything this project has ever spent there: all keys and "
+                 f"workspaces, deleted ones too.\nThis ledger knows of ${known}, open charges at their worst case.\n"
+                 "Type the Console's total in USD (0 if nothing)\n> ")
+    stdout.flush()
+    typed = stdin.readline().strip().removeprefix("$")
+    if not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,9})?", typed):
+        raise live_transport.LiveGateRefused("the Console total is not a USD amount")
+    if Decimal(typed) - known >= Decimal("0.01"):   # less than a cent is the Console's rounding
+        raise live_transport.LiveGateRefused(f"the Console shows ${typed}, more than this ledger's ${known}; spending is missing from "
+                                             "it. Find the right ledger or reconcile the difference first")
+    session.ledger.record_console_total(typed)
 
 
 def run_session(session: live_transport.LiveSession, *, out: Path, ledger_path: Path, player_label: str) -> dict[str, Any]:
@@ -68,8 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         session = live_transport.open_gate(authorization_path=args.authorization, credential_path=args.credential, ledger_path=args.ledger)
+        confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
         require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
-    except (model_gateway.LiveCallsDisabled, live_transport.LiveGateRefused) as exc:
+    except (model_gateway.LiveCallsDisabled, live_transport.LiveGateRefused, spend_ledger.LedgerCorrupt) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 3
     report = run_session(session, out=args.out, ledger_path=args.ledger,
