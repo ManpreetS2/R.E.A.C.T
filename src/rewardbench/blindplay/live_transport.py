@@ -8,9 +8,10 @@ Opening the gate takes all of the following, checked in this order, and each fai
 1. ``model_gateway.LIVE_CALLS_PERMITTED`` set to True in a reviewed commit (nothing else is even looked at until then),
 2. no provider credential in the environment (such a variable would also switch Claude Code to API billing),
 3. an owner-written authorization file: exact fields, no placeholders, not expired, recent price check, bound to the exact
-   configuration hash and the exact clean git commit, thinking setting supported,
+   configuration hash and the exact clean git commit, thinking setting supported, within the owner-approved limits,
 4. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
-5. a live ledger whose opening balance includes the spending already recorded elsewhere.
+5. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
+   earlier live session used, not an older copy (a note beside the credential file and one in the home folder remember it).
 
 ``live_session.py`` adds a human confirmation at a real terminal on top.
 
@@ -30,6 +31,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -52,6 +54,11 @@ _ALLOWED_WIRE_FIELDS = frozenset({"model", "max_tokens", "system", "tools", "too
 _AMBIENT_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
 _KEY_FORMAT = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,250}")
 _PLACEHOLDER = "OWNER_"
+LEDGER_NOTE = "react-live-ledger.json"
+# The owner's decisions in PROJECT.md. An authorization may ask for less, never for more, and may not forget recorded spending.
+APPROVED_SESSION_CAP_USD = Decimal("0.50")
+APPROVED_CUMULATIVE_CAP_USD = Decimal("1.00")
+RECORDED_SPENDING_USD = Decimal("0.106019")
 REPOSITORY = Path(__file__).resolve().parents[3]
 DISABLED_MESSAGE = ("live model calls are disabled (model_gateway.LIVE_CALLS_PERMITTED is False). Enabling them needs owner "
                     "authorization, pre-registration and a reviewed commit; see docs/LIVE_TRANSPORT_PREPARATION.md")
@@ -161,6 +168,12 @@ def _check_authorization(auth: LiveAuthorization, config: model_gateway.GatewayC
         raise LiveGateRefused(f"thinking {auth.thinking!r} is not supported by the live gate: {SUPPORTED_THINKING}")
     if auth.config_sha256 != config.sha256():
         raise LiveGateRefused("the authorization's config_sha256 does not match its own settings")
+    if spend_ledger.usd(auth.session_cap_usd) > APPROVED_SESSION_CAP_USD:
+        raise LiveGateRefused(f"the session cap is above the approved ${APPROVED_SESSION_CAP_USD}")
+    if spend_ledger.usd(auth.cumulative_cap_usd) > APPROVED_CUMULATIVE_CAP_USD:
+        raise LiveGateRefused(f"the cumulative cap is above the approved ${APPROVED_CUMULATIVE_CAP_USD}")
+    if spend_ledger.usd(auth.opening_balance_usd) < RECORDED_SPENDING_USD:
+        raise LiveGateRefused(f"the opening balance is below the ${RECORDED_SPENDING_USD} this project has already recorded as spent")
     approved, expires = _utc(auth.approved_utc, "approved_utc"), _utc(auth.expires_utc, "expires_utc")
     if approved > now:
         raise LiveGateRefused("the authorization is dated in the future")
@@ -455,6 +468,90 @@ def _open_ledger(path: Path, opening: Decimal) -> spend_ledger.SpendLedger:
     return ledger
 
 
+def _home_note() -> Path:
+    return Path.home() / f".{LEDGER_NOTE}"
+
+
+def _ledger_notes(credential_path: Path) -> tuple[Path, ...]:
+    """Two places, so that neither a new key folder nor a deleted one makes earlier spending look like none."""
+    try:
+        return Path(credential_path).resolve().parent / LEDGER_NOTE, _home_note()
+    except RuntimeError:
+        raise LiveGateRefused("cannot find your home folder, where the live ledger is remembered") from None
+
+
+def _check_ledger_note(note: Path, ledger_path: Path) -> str | None:
+    """The last ledger entry this note saw, or None without a note. One live ledger for every attempt: a fresh one would
+    start again at the opening balance and forget what earlier attempts spent, so the caps would not be cumulative."""
+    try:
+        raw = note.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError) as exc:
+        raise LiveGateRefused(f"cannot read {note}: {type(exc).__name__}") from None
+    try:
+        data = json.loads(raw)
+        known, tip, committed = Path(data["ledger"]), data["tip_sha256"], spend_ledger.usd(data["committed_usd"])
+        if not isinstance(tip, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError, ArithmeticError):
+        raise LiveGateRefused(f"{note} does not name the live ledger; find the ledger of the earlier session before spending") from None
+    if known != Path(ledger_path).resolve():
+        raise LiveGateRefused(f"earlier live spending ({spend_ledger.money(committed)} in total) is recorded in {known}; use that ledger, not another one")
+    if not known.is_file() or known.stat().st_size == 0:
+        raise LiveGateRefused(f"the live ledger {known} is missing; restore it, because its {spend_ledger.money(committed)} must keep counting")
+    return tip
+
+
+def _write_ledger_note(note: Path, ledger_path: Path, tip: str, committed: Decimal) -> None:
+    _check_ledger_note(note, ledger_path)   # another start may have chosen another ledger meanwhile
+    fresh = note.with_name(f"{note.name}.{os.getpid()}.tmp")
+    try:
+        with open(fresh, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"ledger": str(Path(ledger_path).resolve()), "tip_sha256": tip, "committed_usd": str(committed)}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(fresh, note)
+                return
+            except PermissionError:   # Windows: a virus scanner or indexer may hold the file for a moment
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
+    except OSError as exc:
+        fresh.unlink(missing_ok=True)
+        raise LiveGateRefused(f"cannot write {note}: {type(exc).__name__}") from None
+
+
+def _remember_ledger(ledger: spend_ledger.SpendLedger, notes: tuple[Path, ...], seen: list[str]) -> None:
+    """Refuse an older copy, then keep every note at the ledger's newest entry for as long as this session runs."""
+    if not seen and ledger.state().session_total:
+        raise LiveGateRefused(f"{ledger.path} holds earlier spending but its note is missing ({' and '.join(map(str, notes))}), "
+                              "so an older copy could not be recognised; restore the note")
+
+    def witness(tip: str, committed: Decimal) -> None:
+        try:
+            for note in notes:
+                _write_ledger_note(note, ledger.path, tip, committed)
+        except LiveGateRefused as exc:
+            raise spend_ledger.LedgerCorrupt(str(exc)) from None
+
+    try:
+        ledger.follow(witness, seen=seen)
+    except spend_ledger.LedgerCorrupt as exc:
+        raise LiveGateRefused(str(exc)) from None
+
+
+def open_known_ledger(ledger_path: Path) -> spend_ledger.SpendLedger:
+    """The existing live ledger, for correcting it: checked and remembered through the home note, without a key."""
+    note = _home_note()
+    tip = _check_ledger_note(note, ledger_path)
+    ledger = spend_ledger.SpendLedger(ledger_path, mode=spend_ledger.MODE_LIVE)
+    _remember_ledger(ledger, (note,), [] if tip is None else [tip])
+    return ledger
+
+
 def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: Path,
               connection_factory: Callable[[float], http.client.HTTPConnection] = _https_connection,
               state: Callable[[], Mapping[str, Any]] = git_state, now: Callable[[], datetime] | None = None) -> LiveSession:
@@ -470,5 +567,8 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
         raise LiveGateRefused(f"the authorization's settings are not valid: {exc}") from None
     _check_authorization(auth, config, now=(now or (lambda: datetime.now(timezone.utc)))(), state=state())
     secret = read_credential(credential_path)
+    notes = _ledger_notes(credential_path)
+    seen = [tip for tip in (_check_ledger_note(note, ledger_path) for note in notes) if tip is not None]
     ledger = _open_ledger(ledger_path, opening)
+    _remember_ledger(ledger, notes, seen)
     return LiveSession(auth, config, adapter, AnthropicLiveTransport(auth, secret, connection_factory), ledger)

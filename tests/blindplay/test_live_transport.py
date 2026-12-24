@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import http.client
+import importlib.util
 import io
 import json
 import re
@@ -24,8 +25,8 @@ from pathlib import Path
 
 import pytest
 
-from rewardbench.blindplay import (contract, live_session, live_transport as lt, model_gateway as mg, model_providers as mp,
-                                   spend_ledger as sl)
+from rewardbench.blindplay import (contract, host as host_mod, live_session, live_transport as lt, model_gateway as mg,
+                                   model_providers as mp, offline_demo, spend_ledger as sl)
 
 PACKAGE = Path(contract.__file__).resolve().parent
 FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE-not-a-real-key"
@@ -886,3 +887,315 @@ def test_the_transcript_chain_and_ledger_agree_after_a_live_shaped_session(owner
     assert session.ledger.state().spent - Decimal("0.106019") == Decimal(check["charged_usd"])
     assert hashlib.sha256(FAKE_KEY.encode()).hexdigest() not in json.dumps(records) and FAKE_KEY not in json.dumps(records)
     assert gateway.manifest()["is_model"] is True and gateway.manifest()["transport_offline"] is False
+
+
+# ---------------------------------------------------------------- M1 rehearsal: the owner's own command, mock API, no sandbox
+def _screen_only_host(monkeypatch, game):
+    """The real host broker and the real player loop, with a fake referee and no sandbox, so this runs on every platform."""
+    monkeypatch.setattr(host_mod.isolation, "supported", lambda: None)
+    monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: [])
+
+    def run(self):
+        self.started = "test"
+        self._referee_call = lambda request: json.dumps(
+            contract.brief(episode_frame_budget=8000, max_episodes=1, version=contract.V2) if request["tool"] == "brief"
+            else game.observation(request.get("frames", 0))).encode() + b"\n"
+        spec = importlib.util.spec_from_file_location("player_runtime_rehearsal", PACKAGE / "player_runtime" / "runtime.py")
+        runtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        runtime.report = lambda **fields: None
+        pipe = runtime.Host.__new__(runtime.Host)
+        pipe.raw = lambda line: json.loads(self._handle_line(line.rstrip(b"\n"), False)[0])
+        runtime.run_model_session(pipe)
+        self.status = "closed"
+        self._write_manifest()
+        for f in self._files.values():
+            f.close()
+        return self._manifest()
+
+    monkeypatch.setattr(host_mod.Host, "run", run)
+
+
+def _rehearse(owner, server, monkeypatch, out):
+    session = gate(owner, connection=server.connection)
+    _screen_only_host(monkeypatch, Game())
+    return session, live_session.run_session(session, out=out, ledger_path=owner["ledger"], player_label="pytest mock API (NOT A MODEL)")
+
+
+def test_the_audit_of_a_clean_live_session_agrees_with_a_ledger_that_opened_with_earlier_spending(owner, api, live_flag, monkeypatch, tmp_path):
+    server = api([lambda i=i: (200, {}, message([tool_use(f"c{i}")])) for i in range(30)])
+    session, report = _rehearse(owner, server, monkeypatch, tmp_path / "first")
+    assert report["gateway"]["stop_reason"] == "model_call_limit" and len(server.requests) == 30
+    audit = report["audit"]
+    assert audit["ledger_matches_transcript"] is True
+    assert Decimal(audit["session_charged_usd"]) == Decimal(report["gateway"]["charged_usd"]) == 30 * Decimal("0.000525")
+    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + 30 * Decimal("0.000525")
+    # a second session in the same ledger is compared with its own charges, not with everything spent so far
+    _, second = _rehearse(owner, api([(200, {}, message([tool_use("d0")])), (401, {}, api_error("authentication_error", "x"))]),
+                          monkeypatch, tmp_path / "second")
+    assert second["gateway"]["stop_reason"] == "provider_rejected_401" and second["audit"]["ledger_matches_transcript"] is True
+
+
+def test_the_audit_still_reports_a_charge_the_transcript_does_not_have(owner, api, live_flag, monkeypatch, tmp_path):
+    session, _ = _rehearse(owner, api([(401, {}, api_error("authentication_error", "x"))]), monkeypatch, tmp_path / "s")
+    extra = session.ledger.reserve(session="s", call=99, worst_case="0.01", session_cap="1", cumulative_cap="1")
+    session.ledger.settle(extra, charged="0.01", basis="test")
+    assert offline_demo.audit_session(tmp_path / "s", owner["ledger"])["ledger_matches_transcript"] is False
+
+
+def test_the_audit_works_after_a_crash_cut_the_last_transcript_line(owner, api, live_flag, monkeypatch, tmp_path):
+    session, _ = _rehearse(owner, api([(200, {}, message([tool_use()])), (401, {}, api_error("authentication_error", "x"))]),
+                           monkeypatch, tmp_path / "s")
+    session.ledger.reserve(session="s", call=3, worst_case="0.01", session_cap="1", cumulative_cap="1")   # in flight at the crash
+    with open(tmp_path / "s" / "gateway_transcript.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"event": "model_call", "call": 3, "mess')
+    audit = offline_demo.audit_session(tmp_path / "s", owner["ledger"])
+    assert audit["ledger_matches_transcript"] is False, "an unsettled session is never reported as matching"
+    assert audit["unreadable_transcript_lines"] == 1 and len(audit["ledger_open_reservations"]) == 1
+    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + Decimal("0.000525") + Decimal("0.01")
+
+
+@pytest.mark.parametrize("damage", ["open charge", "unreadable line"])
+def test_the_audit_never_says_match_while_anything_is_unsettled(owner, api, live_flag, monkeypatch, tmp_path, damage):
+    session, report = _rehearse(owner, api([(200, {}, message([tool_use()])), (401, {}, api_error("authentication_error", "x"))]),
+                                monkeypatch, tmp_path / "s")
+    assert report["audit"]["ledger_matches_transcript"] is True
+    if damage == "open charge":
+        session.ledger.reserve(session="s", call=3, worst_case="0.01", session_cap="1", cumulative_cap="1")
+    else:
+        with open(tmp_path / "s" / "gateway_transcript.jsonl", "a", encoding="utf-8") as f:
+            f.write('{"event": "mo')
+    assert offline_demo.audit_session(tmp_path / "s", owner["ledger"])["ledger_matches_transcript"] is False
+
+
+def test_a_models_own_words_are_not_reported_as_a_leak(owner, api, live_flag, monkeypatch, tmp_path):
+    server = api([(200, {}, message([{"type": "text", "text": "Fuel 950, altitude low."}, tool_use("a")])),
+                  (200, {}, message([tool_use("b")])), (401, {}, api_error("authentication_error", "x"))])
+    _, report = _rehearse(owner, server, monkeypatch, tmp_path / "s")
+    assert report["audit"]["model_call_records"] == 3 and report["audit"]["privileged_words_sent"] == []
+
+
+def test_a_second_attempt_cannot_start_a_fresh_ledger_and_forget_the_first(owner, api, live_flag, tmp_path):
+    _, gateway, _, _ = build(owner, api([(500, {}, api_error("api_error", "boom")), (200, {}, message([tool_use()]))]))
+    gateway.turn()
+    first = sl.SpendLedger(owner["ledger"], mode=sl.MODE_LIVE).state().committed
+    assert first > Decimal("0.106019")
+    # a new approval, as the protocol requires for a second attempt, but the documented "new file" for the ledger
+    owner["authorization"].write_text(json.dumps(authorization(approved_by="pytest, attempt 2")), encoding="utf-8")
+    fresh = {**owner, "ledger": tmp_path / "ledger_2.jsonl"}
+    with pytest.raises(lt.LiveGateRefused, match="live_ledger.jsonl"):
+        gate(fresh)
+    assert not fresh["ledger"].exists()
+    assert gate(owner).ledger.state().committed == first, "the same ledger carries the first attempt's spending on"
+
+
+def test_a_lost_ledger_is_refused_not_recreated(owner, live_flag):
+    gate(owner)
+    owner["ledger"].unlink()
+    with pytest.raises(lt.LiveGateRefused, match="missing"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+@pytest.mark.parametrize("damage", ["", "not json", "[]", '{"ledger": 7}'])
+def test_an_unreadable_ledger_note_is_refused(owner, live_flag, damage):
+    gate(owner)
+    (owner["credential"].parent / lt.LEDGER_NOTE).write_text(damage, encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match=lt.LEDGER_NOTE):
+        gate(owner)
+
+
+def _spend(ledger, amount="0.40"):
+    reservation = ledger.reserve(session="earlier", call=1, worst_case=amount, session_cap="0.50", cumulative_cap="1.00")
+    ledger.settle(reservation, charged=amount, basis="test")
+
+
+def test_a_new_key_folder_with_a_new_ledger_does_not_forget_earlier_spending(owner, live_flag, tmp_path):
+    _spend(gate(owner).ledger)
+    folder = tmp_path / "new-secrets"
+    folder.mkdir()
+    credential = folder / "anthropic.key"
+    credential.write_text(FAKE_KEY, encoding="utf-8")
+    credential.chmod(0o600)
+    with pytest.raises(lt.LiveGateRefused, match="live_ledger.jsonl"):
+        gate({**owner, "credential": credential, "ledger": folder / "ledger.jsonl"})
+    assert not (folder / "ledger.jsonl").exists()
+
+
+def test_a_ledger_deleted_with_its_note_is_refused_and_the_known_spending_is_named(owner, live_flag):
+    _spend(gate(owner).ledger)
+    owner["ledger"].unlink()
+    (owner["credential"].parent / lt.LEDGER_NOTE).unlink()
+    with pytest.raises(lt.LiveGateRefused, match="missing.*0.506019"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+def test_an_older_copy_of_the_ledger_is_refused(owner, live_flag):
+    gate(owner)
+    old = owner["ledger"].read_bytes()
+    _spend(gate(owner).ledger)
+    newest = owner["ledger"].read_bytes()
+    owner["ledger"].write_bytes(old)
+    with pytest.raises(lt.LiveGateRefused, match="older"):
+        gate(owner)
+    assert owner["ledger"].read_bytes() == old, "a refused ledger is not written to"
+    owner["ledger"].write_bytes(newest)
+    assert gate(owner).ledger.state().spent == Decimal("0.506019")
+
+
+def test_a_ledger_that_ran_ahead_of_its_notes_in_a_crash_is_accepted(owner, live_flag, private_home_note):
+    session = gate(owner)
+    notes = {p: p.read_bytes() for p in (private_home_note, owner["credential"].parent / lt.LEDGER_NOTE)}
+    _spend(session.ledger)
+    for path, data in notes.items():
+        path.write_bytes(data)
+    assert gate(owner).ledger.state().spent == Decimal("0.506019")
+
+
+def test_no_call_is_made_when_the_note_cannot_be_updated(owner, api, live_flag, monkeypatch):
+    server = api([(200, {}, message([tool_use()]))])
+    session, gateway, _, _ = build(owner, server)
+    monkeypatch.setattr(lt.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError("locked")))
+    with pytest.raises(sl.LedgerCorrupt):
+        gateway.turn()
+    assert server.requests == [] and len(session.ledger.state().open_reservations) == 1
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"opening_balance_usd": "0"}, "opening balance"), ({"opening_balance_usd": "0.106018"}, "opening balance"),
+    ({"session_cap_usd": "0.51"}, "session cap"), ({"cumulative_cap_usd": "1.01"}, "cumulative cap"),
+    ({"session_cap_usd": "50", "cumulative_cap_usd": "90"}, "cap"),
+])
+def test_limits_beyond_what_the_owner_approved_are_refused(owner, live_flag, change, why):
+    owner["authorization"].write_text(json.dumps(authorization(**change)), encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match=why):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+def _state_total(session, typed):
+    out = io.StringIO()
+    live_session.confirm_console_total(session, stdin=Terminal(typed), stdout=out)
+    return out.getvalue()
+
+
+def test_the_first_session_starts_with_the_recorded_spending_and_the_agreed_remainder(owner, live_flag):
+    """Issue #42: $0.893981 of the $1.00 remains, because $0.106019 is already recorded as spent."""
+    session = gate(owner)
+    shown = _state_total(session, "0\n")
+    assert "$0.106019" in shown and "$0.893981" in shown and "$1.00" in shown and "$0.00" in shown and "E-" not in shown
+    state = session.ledger.state()
+    assert state.committed == Decimal("0.106019") and Decimal("1.00") - state.committed == Decimal("0.893981")
+
+
+def test_the_owner_states_the_console_total_before_a_session(owner, live_flag):
+    session = gate(owner)
+    _spend(session.ledger, "0.0294")
+    for typed in ("0.0294\n", "0.03\n", "$0.02\n"):     # the Console shows rounded cents, and may lag behind
+        _state_total(session, typed)
+    for typed, why in (("0.43\n", "not counted"), ("0.43\nCOUNT $0.43\n", "not counted"), ("0.43\nyes\n", "not counted"),
+                       ("\n", "not a USD amount"), ("yes\n", "not a USD amount"), ("-1\n", "not a USD amount"), ("nan\n", "not a USD amount")):
+        with pytest.raises(lt.LiveGateRefused, match=why):
+            _state_total(session, typed)
+    with pytest.raises(lt.LiveGateRefused, match="real terminal"):
+        live_session.confirm_console_total(session, stdin=Terminal("0.03\n", tty=False), stdout=io.StringIO())
+    assert '"console_total_confirmed"' in owner["ledger"].read_text(encoding="utf-8")
+    assert session.ledger.state().spent == Decimal("0.135419"), "stating a total charges nothing"
+
+
+def test_money_already_spent_at_the_provider_is_counted_once_and_the_session_can_start(owner, live_flag):
+    session = gate(owner)
+    shown = _state_total(session, "0.02\nCOUNT $0.02\n")
+    assert "react-smoke" in shown and "$0.873981" in shown
+    assert session.ledger.state().spent == Decimal("0.126019") and not session.ledger.state().open_reservations
+    again = gate(owner)   # the next start knows it: nothing more to count
+    _state_total(again, "0.02\n")
+    assert again.ledger.state().spent == Decimal("0.126019")
+
+
+def test_a_higher_opening_balance_is_not_counted_a_second_time(owner, live_flag):
+    owner["authorization"].write_text(json.dumps(authorization(opening_balance_usd="0.126019")), encoding="utf-8")
+    session = gate(owner)
+    _state_total(session, "0.02\n")
+    assert session.ledger.state().spent == Decimal("0.126019")
+
+
+def test_a_total_that_does_not_fit_under_the_cap_is_refused_and_not_recorded(owner, live_flag):
+    session = gate(owner)
+    before = owner["ledger"].read_bytes()
+    with pytest.raises(lt.LiveGateRefused, match=r"\$1\.00"):
+        _state_total(session, "0.90\nCOUNT $0.90\n")
+    assert owner["ledger"].read_bytes() == before
+
+
+def _reconcile(monkeypatch, owner, *more, typed=""):
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal(typed))
+    return live_session.main(["reconcile", "--ledger", str(owner["ledger"]), *more])
+
+
+def test_reconcile_lists_and_corrects_a_charge(owner, live_flag, monkeypatch, capsys):
+    session = gate(owner)
+    charge = session.ledger.reserve(session="smoke-1", call=7, worst_case="0.0105", session_cap="0.50", cumulative_cap="1.00")
+    monkeypatch.setattr(mg, "LIVE_CALLS_PERMITTED", False)   # correcting the books sends nothing, so it needs no open gate
+    assert _reconcile(monkeypatch, owner) == 0
+    shown = capsys.readouterr().out
+    assert charge in shown and "OPEN" in shown and "$0.0105" in shown and "smoke-1" in shown
+    fix = ("--charge", charge, "--amount", "0.0012", "--note", "Console, Cost page")
+    assert _reconcile(monkeypatch, owner, *fix, typed="no\n") == 3 and session.ledger.state().open_reservations
+    assert _reconcile(monkeypatch, owner, *fix, typed=f"SET {charge} TO $0.0012\n") == 0
+    assert "$0.0012" in capsys.readouterr().out
+    state = session.ledger.state()
+    assert not state.open_reservations and state.spent == Decimal("0.107219")
+    monkeypatch.setattr(mg, "LIVE_CALLS_PERMITTED", True)
+    assert gate(owner).ledger.state().spent == Decimal("0.107219")
+
+
+def test_an_unrelated_amount_counted_by_mistake_can_be_taken_back(owner, live_flag, monkeypatch, capsys):
+    shown = _state_total(gate(owner), "0.40\nCOUNT $0.40\n")
+    (charge,) = gate(owner).ledger.state().settled_reservations
+    assert charge in shown
+    assert _reconcile(monkeypatch, owner, "--charge", charge, "--amount", "0", "--note", "other project", typed=f"SET {charge} TO $0.00\n") == 0
+    assert gate(owner).ledger.state().spent == Decimal("0.106019")
+
+
+@pytest.mark.parametrize("change", ["unknown charge", "bad amount", "no note", "no amount", "missing ledger", "older ledger", "no home note"])
+def test_reconcile_refuses_what_it_cannot_trust(owner, live_flag, monkeypatch, capsys, change, private_home_note):
+    session = gate(owner)
+    old = owner["ledger"].read_bytes()
+    charge = session.ledger.reserve(session="s", call=1, worst_case="0.01", session_cap="0.50", cumulative_cap="1.00")
+    args = {"--charge": charge, "--amount": "0.001", "--note": "x"}
+    if change == "unknown charge":
+        args["--charge"] = charge = "0" * 24
+    elif change == "bad amount":
+        args["--amount"] = "lots"
+    elif change in ("no note", "no amount"):
+        del args["--" + change[3:]]
+    elif change == "missing ledger":
+        owner["ledger"].unlink()
+    elif change == "older ledger":
+        owner["ledger"].write_bytes(old)
+    else:
+        private_home_note.unlink()
+    before = owner["ledger"].read_bytes() if owner["ledger"].exists() else None
+    assert _reconcile(monkeypatch, owner, *(x for pair in args.items() for x in pair), typed=f"SET {charge} TO $0.001\n") == 3
+    assert "REFUSED" in capsys.readouterr().err
+    assert (owner["ledger"].read_bytes() if owner["ledger"].exists() else None) == before
+
+
+def test_the_command_asks_for_the_console_total_and_then_the_sentence(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    session = gate(owner, connection=api([(401, {}, api_error("authentication_error", "x"))]).connection)
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(lt, "open_gate", lambda **kwargs: session)
+    command = ["run", "--authorization", "a", "--credential", "c", "--ledger", str(owner["ledger"]), "--out"]
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal("0.40\nSPEND UP TO 0.50 USD ON claude-haiku-5-5\n"))
+    assert live_session.main([*command, str(tmp_path / "no")]) == 3 and not (tmp_path / "no").exists()
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal("0\nSPEND UP TO 0.50 USD ON claude-haiku-5-5\n"))
+    assert live_session.main([*command, str(tmp_path / "yes")]) == 0 and session.transport.requests_sent == 1
+    capsys.readouterr()
+
+
+def test_a_damaged_ledger_is_refused_by_the_command_without_a_traceback(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lt, "open_gate", lambda **kwargs: (_ for _ in ()).throw(sl.LedgerCorrupt("line 2 is damaged")))
+    assert live_session.main(["run", "--authorization", "a", "--credential", "c", "--ledger", "l", "--out", str(tmp_path / "o")]) == 3
+    assert "line 2 is damaged" in capsys.readouterr().err

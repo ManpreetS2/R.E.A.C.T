@@ -1,0 +1,42 @@
+{
+  "every_system": [
+    "test_live_transport.py::test_cli_refuses_with_the_gate_closed",
+    "test_live_transport.py::test_closed_gate_looks_at_nothing",
+    "test_live_transport.py::test_closed_gate_never_reads_the_credential",
+    "test_live_transport.py::test_the_real_flag_is_false",
+    "test_local_vlm.py::test_h2_m6_local_branch_requires_real_loopback_class_and_local_provider",
+    "test_local_vlm.py::test_local_gates_default_closed_and_loopback_enforced",
+    "test_model_gateway.py::test_live_calls_are_disabled",
+    "test_model_gateway.py::test_manifest_gives_full_provenance",
+    "test_ollama_adapter.py::test_a_connection_error_is_a_transport_failure_without_a_second_attempt",
+    "test_ollama_adapter.py::test_a_forged_session_cannot_construct_an_adapter_even_with_the_flag_open",
+    "test_ollama_adapter.py::test_a_success_after_a_failure_is_a_fresh_independent_call",
+    "test_ollama_adapter.py::test_an_observation_with_a_bad_image_is_a_host_error_raised_before_any_request",
+    "test_ollama_adapter.py::test_authorization_must_have_exactly_the_expected_fields",
+    "test_ollama_adapter.py::test_closing_the_flag_after_the_gate_stops_the_next_call",
+    "test_ollama_adapter.py::test_each_failure_is_classified_counted_and_never_retried",
+    "test_ollama_adapter.py::test_editing_the_authorization_after_confirmation_invalidates_it",
+    "test_ollama_adapter.py::test_every_socket_connects_only_to_127_0_0_1",
+    "test_ollama_adapter.py::test_identical_inputs_give_an_identical_serialized_prompt",
+    "test_ollama_adapter.py::test_images_are_the_decoded_png_bytes_never_a_path",
+    "test_ollama_adapter.py::test_observe_and_act_decisions_map_to_the_p1_requests",
+    "test_ollama_adapter.py::test_repository_must_be_clean_and_at_the_authorized_commit",
+    "test_ollama_adapter.py::test_the_call_budget_is_enforced_before_a_request_is_sent",
+    "test_ollama_adapter.py::test_the_flags_are_closed_in_the_repository",
+    "test_ollama_adapter.py::test_the_last_four_screenshots_are_sent_in_order_with_the_omitted_marker_for_the_rest",
+    "test_ollama_adapter.py::test_the_opened_session_records_that_the_identity_is_only_server_reported",
+    "test_ollama_adapter.py::test_the_per_call_timeout_is_a_failure_not_a_wait",
+    "test_ollama_adapter.py::test_the_prompt_is_neutral_counters_only_and_has_no_oracle_or_action_meanings",
+    "test_ollama_adapter.py::test_the_raw_response_is_preserved_for_private_records",
+    "test_ollama_adapter.py::test_the_request_carries_exactly_the_frozen_configuration",
+    "test_ollama_adapter.py::test_the_timeout_bounds_the_whole_response_not_each_read",
+    "test_ollama_adapter.py::test_the_wall_time_cap_stops_the_run_as_incomplete",
+    "test_ollama_adapter.py::test_up_to_four_screenshots_have_no_marker"
+  ],
+  "windows_and_macos": [
+    "test_local_vlm.py::test_complete_local_loopback_path_in_sandbox"
+  ],
+  "windows_only": [
+    "test_ollama_isolation.py::test_the_host_reaches_the_same_endpoint_through_the_adapter_while_the_player_cannot"
+  ]
+}

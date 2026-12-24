@@ -117,10 +117,10 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 1 | `LIVE_CALLS_PERMITTED` True, in a reviewed commit | **Now.** Nothing else is even read |
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
-| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, checkout dirty or not at the authorized commit |
+| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, opening balance below $0.106019, checkout dirty or not at the authorized commit |
 | 5 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
-| 6 | Live ledger | A mock ledger, or missing the authorized opening balance |
-| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, or the exact sentence is not typed |
+| 6 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
+| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
 
 After that, the gateway requires the transport to be bound to the exact configuration hash and to a live ledger. The transport re-checks the flag on every send and refuses unexpected request
 fields, any other model, and calls beyond the authorized number.
@@ -188,7 +188,7 @@ The last line should list only your own account (plus SYSTEM or Administrators i
 
 ### 4. Afterwards
 
-Check Console → Usage against the local ledger, and record any difference with `SpendLedger.reconcile`. **Delete the key** when the smoke test is done: API keys → menu next to the key → Delete. If you ever suspect a leak, delete it at once.
+Check Console → Usage against the local ledger, and record any difference with the `reconcile` command (below). **Delete the key** when the smoke test is done: API keys → menu next to the key → Delete. If you ever suspect a leak, delete it at once.
 
 ## What happens at the separately authorized smoke test
 
@@ -197,15 +197,170 @@ Not to be done until authorized. In order:
 1. Owner records decisions in `PROJECT.md`, and in a reviewed commit sets `LIVE_CALLS_PERMITTED = True`.
 2. Owner re-checks prices, then fills in the output of `python -m rewardbench.blindplay.live_session template`, adding that commit, and stores it outside the repository.
 3. CI is green on that commit, and the checkout is clean.
-4. In their own terminal, the owner runs the command below and types the confirmation sentence:
+4. In their own terminal, the owner runs the command below and types the Console total and then the confirmation sentence:
 
 ```powershell
-.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization <file> --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger <new-file-outside-repo> --out runs\blind-visual\<new-id>
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization <file> --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger <ledger-file-outside-repo> --out runs\blind-visual\<new-id>
 ```
 
 5. Whatever happens is reported. Then set the flag back to False in a new commit unless further sessions are authorized.
 
 The authorization file must name the commit that sets the flag, so a commit message or file cannot pre-approve itself.
+
+### Notes from the offline rehearsal (2026-12-24, mock server only; nothing here authorizes a call)
+
+* **One ledger for every attempt.** The first run creates the ledger file. A second attempt and the study must name the *same* file: a
+  new one would start again at $0.106019 and forget what the first attempt spent. The gate remembers the ledger and its newest entry in two
+  notes, `react-live-ledger.json` beside the credential file and `.react-live-ledger.json` in your home folder. It refuses another ledger, a
+  missing one, an older copy, and a ledger with earlier charges when both notes are gone. Keep the ledger and both notes when you delete the key.
+* **What local files cannot detect.** If the ledger and both notes are all deleted, or all put back to the same older state, or if you use
+  another computer or user account, the gate sees a first run and the earlier spending is forgotten. Only Anthropic's own records show it.
+  So before every session the command asks for this project's total from the Console. A higher total is only accepted once you agree to count the
+  difference. It relies on the number you type; see "Which Console figure to type".
+* **The limits are now checked.** The gate refuses a session cap above $0.50, a cumulative cap above $1.00 and an opening balance below $0.106019.
+  **This needs a decision before the study:** the protocol (D10) sets the study session's cap to the remaining balance, not $0.50, so the study
+  needs its own reviewed change here. The protocol was not changed.
+* **After a crash,** `ledger_matches_transcript` is False while the ledger has any open charge or the transcript has an unreadable line. Compare
+  with the Console and `reconcile` the open charge before the next session.
+* **Step 3 cannot be met as written.** With the flag True, tests that pin it to False fail by design, and most of
+  `test_ollama_adapter.py` fails with them because the parked Track B adapter refuses to run while the flag is open. They are listed in
+  `scripts/live_flag_failures.json`. See the proposal below.
+* **Credit.** The pricing page now states a minimum purchase of $5. The $1 organization and workspace limits still apply.
+* **Region.** A workspace set to US-only inference is billed at 1.1 times the listed price, which the ledger does not know about. Leave the
+  workspace on global routing, or reconcile the difference.
+* **Prices** for `claude-haiku-5-5` were unchanged on the pricing page on 2026-12-24. The owner's own check within 7 days is still required.
+
+### Proposal for the owner: M1 step by step on Windows
+
+**A proposal only. It is not decided and approves nothing. M1 is still deferred (issue #42) until the owner gives a fresh approval.** Once
+approved, these steps replace the numbered ones above. Do them in this order. Money can only be spent in step 8.
+
+**Who does what.** The owner does every step. The *reviewer* is someone other than whoever made the change: a second person, or a separate agent
+session that did not write it. The reviewer comments "approved" with the full commit number on the draft PR. The owner still decides.
+
+**1. Record the decision.** Add this to `PROJECT.md`, in a normal reviewed PR, and merge it to `main`. It changes the rule that CI must be
+green on the commit with the live flag:
+
+> On YYYY-MM-DD, I authorize one M1 smoke test (1 episode, at most 30 calls, at most $0.50, $1.00 in total including earlier spending). For the
+> commit that sets `LIVE_CALLS_PERMITTED = True`, I accept red CI on these conditions: its parent is a `main` commit with green CI on Ubuntu,
+> Windows and macOS; the commit changes only that one line; every failing test is listed in `scripts/live_flag_failures.json`; a reviewer has
+> approved that exact commit; and its branch is never merged.
+
+**2. Get a clean copy** (PowerShell; stay in this window for all steps). Check on GitHub that the newest `main` commit has three green checks.
+
+```powershell
+cd $env:USERPROFILE
+git clone https://github.com/ManpreetS2/R.E.A.C.T react-m1
+cd react-m1
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,analysis,blindplay]"
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
+
+**3. Check the failure list on this PC, before any key exists.** This opens the flag in memory only, blocks the internet for the tests, and takes
+10 to 30 minutes:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_live_flag_tests.py
+```
+
+The list was measured this way on 2026-12-24 on GitHub's Ubuntu, Windows and macOS machines: 32 tests fail on every system, one more on
+Windows and macOS, and one more on Windows only, so **34 on this PC**. The last line must start with `OK`. If it says `STOP`, do not go on: the list needs a reviewed correction on `main` first, then start again at 2.
+
+**4. Make the one-line commit.** The branch is never merged; `main` always stays at `False`.
+
+```powershell
+git switch -c live/smoke-1
+.\.venv\Scripts\python.exe -c "from pathlib import Path; p = Path('src/rewardbench/blindplay/model_gateway.py'); b = p.read_bytes(); assert b.count(b'\nLIVE_CALLS_PERMITTED = False') == 1; p.write_bytes(b.replace(b'\nLIVE_CALLS_PERMITTED = False', b'\nLIVE_CALLS_PERMITTED = True'))"
+git --no-pager diff
+git commit -am "Open the live flag for the M1 smoke test (never merge)"
+git push -u origin live/smoke-1
+git rev-parse HEAD
+```
+
+The diff must show one line removed and one added. Open a **draft** PR titled "NEVER MERGE". The last command prints the commit number.
+
+**5. Review.** The reviewer checks that the PR changes only that line, that the parent is the green `main` commit, and that every test CI reports
+as failing is in `scripts/live_flag_failures.json`. **One failing test that is not in that file, on any system, stops the attempt.** CI skips
+its later steps after a failure; they were green on the parent.
+
+**6. Set up billing and the key** as in "Configuring API billing" above: workspace `react-smoke`, used by this project only.
+
+**7. Write the authorization,** outside the repository:
+
+```powershell
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session template | Out-File -Encoding ascii "$env:USERPROFILE\.react-secrets\authorization.json"
+notepad "$env:USERPROFILE\.react-secrets\authorization.json"
+(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+```
+
+Replace the five `OWNER_` values: your name; the time now (the last command prints it); an expiry at most 7 days later; the time you checked the
+[prices](https://platform.claude.com/docs/en/about-claude/pricing); and the commit number the reviewer approved. Change nothing else: the opening
+balance stays `0.106019`.
+
+**8. Run the session.** `git rev-parse HEAD` must print the approved commit number, and `git status --short` must print nothing.
+
+```powershell
+git switch live/smoke-1
+git rev-parse HEAD
+git status --short
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization "$env:USERPROFILE\.react-secrets\authorization.json" --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl" --out runs\blind-visual\smoke-1
+```
+
+It asks for the Console total (next section), then for the exact sentence it shows.
+
+**9. Close down, whatever happened.** Delete the key in the Console, then:
+
+```powershell
+Remove-Item "$env:USERPROFILE\.react-secrets\anthropic-smoke.key"
+git switch main
+```
+
+Close the draft PR without merging. Keep the ledger, both notes and `runs\`. A day later, compare the Console with the ledger and correct any
+difference with `reconcile`. Report the result, good or bad.
+
+### Which Console figure to type
+
+On first use the command shows `$0.106019` counted (the earlier OpenAI spending) and `$0.893981` left of `$1.00`, the same figure as issue #42.
+Then it asks for what this project has spent at Anthropic:
+
+1. Open the Console's [Cost page](https://platform.claude.com/spending/cost).
+2. Choose the workspace **`react-smoke`**, not "All workspaces". The same Console account may pay for other projects; leave those out.
+3. Look at every month since the workspace was made, and add the totals up. A new workspace is `0`.
+4. If this project ever used another workspace, add only this project's part of it.
+
+The page can lag, by a day for costs, so after a recent session it may show too little. That is safe: the ledger's own figure keeps counting.
+
+| You type | What happens |
+| --- | --- |
+| The ledger's figure, less, or under a cent more | It goes on. Nothing is added |
+| A cent or more above it | It shows the difference and asks you to type `COUNT $...`. Then the difference counts toward the $1.00 and the session can start |
+| An amount that would pass $1.00 in total | Refused. Nothing is recorded |
+| **Another project's amount, by mistake** | Press Enter at the `COUNT` question: nothing is recorded, start again. If you already counted it, this project only has less left; take it back with `reconcile`, amount `0` |
+
+### Correcting a charge: `reconcile`
+
+It sends nothing and needs no key. It works with the flag `False`. List the charges first:
+
+```powershell
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session reconcile --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl"
+```
+
+```text
+Counted in total: $0.119719, of which $0.106019 is the opening balance.
+3f9c0a71be5d42e86a10c7d4  OPEN     $0.0105 (worst case)  session smoke-1, call 7
+b81e6d20f4a94c7795d3e02c  settled  $0.0032  session smoke-1, call 6
+```
+
+`OPEN` means the session stopped before the real cost was known, so the worst case counts. Example: the Console shows $0.0044 for the workspace.
+The settled charge is $0.0032, so the open one really cost $0.0012:
+
+```powershell
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session reconcile --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl" --charge 3f9c0a71be5d42e86a10c7d4 --amount 0.0012 --note "Console Cost page, react-smoke"
+```
+
+It asks you to type `SET 3f9c0a71be5d42e86a10c7d4 TO $0.0012`. The old entry stays in the ledger's history. If the Console shows only whole cents,
+round up.
 
 ## Scripted baselines and `--max-requests` (Mission 018)
 

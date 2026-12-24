@@ -14,6 +14,7 @@ import argparse
 import json
 import platform
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -53,22 +54,51 @@ def default_reply() -> Any:
     return reply
 
 
+def _session_id(session: Path) -> str | None:
+    """The id this session used in the ledger, from its own manifest (written at the start, so a crash leaves it too)."""
+    try:
+        found = json.loads((session / "host_session.json").read_text(encoding="utf-8"))["gateway_session"]["session_id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return found if isinstance(found, str) else None
+
+
 def audit_session(session: Path, ledger_path: Path) -> dict[str, Any]:
-    """Cross-check a finished session's records against the ledger. Read-only; usable after a crash too."""
-    records = [json.loads(x) for x in (session / "gateway_transcript.jsonl").read_text(encoding="utf-8").splitlines() if x]
+    """Cross-check a finished session's records against the ledger. Read-only; usable after a crash too.
+
+    The transcript is compared with what the ledger charged to *this* session: a live ledger also holds the opening balance
+    and may hold other sessions. ``ledger_committed_usd`` is everything that counts toward the cumulative cap.
+    """
+    session, ledger_path = Path(session), Path(ledger_path)
+    records, unreadable = [], 0
+    for line in (session / "gateway_transcript.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line:
+            continue
+        try:
+            records.append(json.loads(line))
+        except ValueError:   # a crash mid-write; anywhere but at the end, the broken chain shows it as well
+            unreadable += 1
     chain = model_gateway.verify_transcript(records)
     state = spend_ledger.SpendLedger(ledger_path, mode=json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[0])["mode"]).state()
+    session_id = _session_id(session)
+    if session_id is None:
+        charged = state.spent - state.opening
+    else:
+        still_open = sum((Decimal(r["worst_case_usd"]) for r in state.open_reservations.values() if r["session"] == session_id), Decimal(0))
+        charged = state.session_total.get(session_id, Decimal(0)) - still_open
     calls = [r for r in records if r.get("event") == "model_call"]
     max_images, leaks = 0, []
     for r in calls:
-        shown = json.dumps(r["messages"])
-        max_images = max(max_images, shown.count('"type": "image"'))
-        leaks += PRIVILEGED_WORDS.findall(shown)
-    return {"transcript": chain, "model_call_records": len(calls), "max_images_in_a_call": max_images,
-            "privileged_words_sent": sorted(set(leaks)), "ledger_spent_usd": str(state.spent),
+        max_images = max(max_images, json.dumps(r["messages"]).count('"type": "image"'))
+        # the model may name what it reads on the screen; only what the host itself supplied can be a leak
+        leaks += PRIVILEGED_WORDS.findall(json.dumps([m["content"] for m in r["messages"] if m["role"] != "assistant"]))
+    return {"transcript": chain, "unreadable_transcript_lines": unreadable, "model_call_records": len(calls),
+            "max_images_in_a_call": max_images, "privileged_words_sent": sorted(set(leaks)), "session_charged_usd": f"{charged:f}",
+            "ledger_spent_usd": f"{state.spent:f}", "ledger_committed_usd": f"{state.committed:f}",
             "ledger_open_reservations": sorted(state.open_reservations),
-            "ledger_matches_transcript": chain.get("charged_usd") is not None
-            and spend_ledger.usd(chain["charged_usd"]) == state.spent}
+            # never True while anything is unsettled: an open charge may be a call whose record was lost in a crash
+            "ledger_matches_transcript": not state.open_reservations and not unreadable and chain.get("charged_usd") is not None
+            and spend_ledger.usd(chain["charged_usd"]) == charged}
 
 
 def run_demo(base: Path, *, max_episodes: int = 2, episode_frame_budget: int = 2000) -> dict[str, Any]:
