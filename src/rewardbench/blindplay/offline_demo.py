@@ -93,8 +93,8 @@ def audit_session(session: Path, ledger_path: Path) -> dict[str, Any]:
         # the model may name what it reads on the screen; only what the host itself supplied can be a leak
         leaks += PRIVILEGED_WORDS.findall(json.dumps([m["content"] for m in r["messages"] if m["role"] != "assistant"]))
     return {"transcript": chain, "unreadable_transcript_lines": unreadable, "model_call_records": len(calls),
-            "max_images_in_a_call": max_images, "privileged_words_sent": sorted(set(leaks)), "session_charged_usd": str(charged),
-            "ledger_spent_usd": str(state.spent), "ledger_committed_usd": str(state.committed),
+            "max_images_in_a_call": max_images, "privileged_words_sent": sorted(set(leaks)), "session_charged_usd": f"{charged:f}",
+            "ledger_spent_usd": f"{state.spent:f}", "ledger_committed_usd": f"{state.committed:f}",
             "ledger_open_reservations": sorted(state.open_reservations),
             # never True while anything is unsettled: an open charge may be a call whose record was lost in a crash
             "ledger_matches_transcript": not state.open_reservations and not unreadable and chain.get("charged_usd") is not None

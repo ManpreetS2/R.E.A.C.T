@@ -54,6 +54,12 @@ def usd(value: Any) -> Decimal:
     return amount.quantize(_MICRO, rounding=ROUND_CEILING)
 
 
+def money(amount: Decimal) -> str:
+    """For people: ``$0.00``, ``$0.0105``. Never ``0E-9`` or a tail of zeros."""
+    whole, _, cents = f"{amount:.9f}".partition(".")
+    return f"${whole}.{cents.rstrip('0').ljust(2, '0')}"
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 

@@ -1074,19 +1074,113 @@ def test_limits_beyond_what_the_owner_approved_are_refused(owner, live_flag, cha
     assert not owner["ledger"].exists()
 
 
+def _state_total(session, typed):
+    out = io.StringIO()
+    live_session.confirm_console_total(session, stdin=Terminal(typed), stdout=out)
+    return out.getvalue()
+
+
+def test_the_first_session_starts_with_the_recorded_spending_and_the_agreed_remainder(owner, live_flag):
+    """Issue #42: $0.893981 of the $1.00 remains, because $0.106019 is already recorded as spent."""
+    session = gate(owner)
+    shown = _state_total(session, "0\n")
+    assert "$0.106019" in shown and "$0.893981" in shown and "$1.00" in shown and "$0.00" in shown and "E-" not in shown
+    state = session.ledger.state()
+    assert state.committed == Decimal("0.106019") and Decimal("1.00") - state.committed == Decimal("0.893981")
+
+
 def test_the_owner_states_the_console_total_before_a_session(owner, live_flag):
     session = gate(owner)
     _spend(session.ledger, "0.0294")
     for typed in ("0.0294\n", "0.03\n", "$0.02\n"):     # the Console shows rounded cents, and may lag behind
-        live_session.confirm_console_total(session, stdin=Terminal(typed), stdout=io.StringIO())
-    for typed, why in (("0.43\n", "more than this ledger"), ("\n", "not a USD amount"), ("yes\n", "not a USD amount"),
-                       ("-1\n", "not a USD amount"), ("nan\n", "not a USD amount")):
+        _state_total(session, typed)
+    for typed, why in (("0.43\n", "not counted"), ("0.43\nCOUNT $0.43\n", "not counted"), ("0.43\nyes\n", "not counted"),
+                       ("\n", "not a USD amount"), ("yes\n", "not a USD amount"), ("-1\n", "not a USD amount"), ("nan\n", "not a USD amount")):
         with pytest.raises(lt.LiveGateRefused, match=why):
-            live_session.confirm_console_total(session, stdin=Terminal(typed), stdout=io.StringIO())
+            _state_total(session, typed)
     with pytest.raises(lt.LiveGateRefused, match="real terminal"):
         live_session.confirm_console_total(session, stdin=Terminal("0.03\n", tty=False), stdout=io.StringIO())
     assert '"console_total_confirmed"' in owner["ledger"].read_text(encoding="utf-8")
     assert session.ledger.state().spent == Decimal("0.135419"), "stating a total charges nothing"
+
+
+def test_money_already_spent_at_the_provider_is_counted_once_and_the_session_can_start(owner, live_flag):
+    session = gate(owner)
+    shown = _state_total(session, "0.02\nCOUNT $0.02\n")
+    assert "react-smoke" in shown and "$0.873981" in shown
+    assert session.ledger.state().spent == Decimal("0.126019") and not session.ledger.state().open_reservations
+    again = gate(owner)   # the next start knows it: nothing more to count
+    _state_total(again, "0.02\n")
+    assert again.ledger.state().spent == Decimal("0.126019")
+
+
+def test_a_higher_opening_balance_is_not_counted_a_second_time(owner, live_flag):
+    owner["authorization"].write_text(json.dumps(authorization(opening_balance_usd="0.126019")), encoding="utf-8")
+    session = gate(owner)
+    _state_total(session, "0.02\n")
+    assert session.ledger.state().spent == Decimal("0.126019")
+
+
+def test_a_total_that_does_not_fit_under_the_cap_is_refused_and_not_recorded(owner, live_flag):
+    session = gate(owner)
+    before = owner["ledger"].read_bytes()
+    with pytest.raises(lt.LiveGateRefused, match=r"\$1\.00"):
+        _state_total(session, "0.90\nCOUNT $0.90\n")
+    assert owner["ledger"].read_bytes() == before
+
+
+def _reconcile(monkeypatch, owner, *more, typed=""):
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal(typed))
+    return live_session.main(["reconcile", "--ledger", str(owner["ledger"]), *more])
+
+
+def test_reconcile_lists_and_corrects_a_charge(owner, live_flag, monkeypatch, capsys):
+    session = gate(owner)
+    charge = session.ledger.reserve(session="smoke-1", call=7, worst_case="0.0105", session_cap="0.50", cumulative_cap="1.00")
+    monkeypatch.setattr(mg, "LIVE_CALLS_PERMITTED", False)   # correcting the books sends nothing, so it needs no open gate
+    assert _reconcile(monkeypatch, owner) == 0
+    shown = capsys.readouterr().out
+    assert charge in shown and "OPEN" in shown and "$0.0105" in shown and "smoke-1" in shown
+    fix = ("--charge", charge, "--amount", "0.0012", "--note", "Console, Cost page")
+    assert _reconcile(monkeypatch, owner, *fix, typed="no\n") == 3 and session.ledger.state().open_reservations
+    assert _reconcile(monkeypatch, owner, *fix, typed=f"SET {charge} TO $0.0012\n") == 0
+    assert "$0.0012" in capsys.readouterr().out
+    state = session.ledger.state()
+    assert not state.open_reservations and state.spent == Decimal("0.107219")
+    monkeypatch.setattr(mg, "LIVE_CALLS_PERMITTED", True)
+    assert gate(owner).ledger.state().spent == Decimal("0.107219")
+
+
+def test_an_unrelated_amount_counted_by_mistake_can_be_taken_back(owner, live_flag, monkeypatch, capsys):
+    shown = _state_total(gate(owner), "0.40\nCOUNT $0.40\n")
+    (charge,) = gate(owner).ledger.state().settled_reservations
+    assert charge in shown
+    assert _reconcile(monkeypatch, owner, "--charge", charge, "--amount", "0", "--note", "other project", typed=f"SET {charge} TO $0.00\n") == 0
+    assert gate(owner).ledger.state().spent == Decimal("0.106019")
+
+
+@pytest.mark.parametrize("change", ["unknown charge", "bad amount", "no note", "no amount", "missing ledger", "older ledger", "no home note"])
+def test_reconcile_refuses_what_it_cannot_trust(owner, live_flag, monkeypatch, capsys, change, private_home_note):
+    session = gate(owner)
+    old = owner["ledger"].read_bytes()
+    charge = session.ledger.reserve(session="s", call=1, worst_case="0.01", session_cap="0.50", cumulative_cap="1.00")
+    args = {"--charge": charge, "--amount": "0.001", "--note": "x"}
+    if change == "unknown charge":
+        args["--charge"] = charge = "0" * 24
+    elif change == "bad amount":
+        args["--amount"] = "lots"
+    elif change in ("no note", "no amount"):
+        del args["--" + change[3:]]
+    elif change == "missing ledger":
+        owner["ledger"].unlink()
+    elif change == "older ledger":
+        owner["ledger"].write_bytes(old)
+    else:
+        private_home_note.unlink()
+    before = owner["ledger"].read_bytes() if owner["ledger"].exists() else None
+    assert _reconcile(monkeypatch, owner, *(x for pair in args.items() for x in pair), typed=f"SET {charge} TO $0.001\n") == 3
+    assert "REFUSED" in capsys.readouterr().err
+    assert (owner["ledger"].read_bytes() if owner["ledger"].exists() else None) == before
 
 
 def test_the_command_asks_for_the_console_total_and_then_the_sentence(owner, api, live_flag, monkeypatch, tmp_path, capsys):

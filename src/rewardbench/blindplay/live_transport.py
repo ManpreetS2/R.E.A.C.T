@@ -495,9 +495,9 @@ def _check_ledger_note(note: Path, ledger_path: Path) -> str | None:
     except (ValueError, KeyError, TypeError, ArithmeticError):
         raise LiveGateRefused(f"{note} does not name the live ledger; find the ledger of the earlier session before spending") from None
     if known != Path(ledger_path).resolve():
-        raise LiveGateRefused(f"earlier live spending (${committed} in total) is recorded in {known}; use that ledger, not another one")
+        raise LiveGateRefused(f"earlier live spending ({spend_ledger.money(committed)} in total) is recorded in {known}; use that ledger, not another one")
     if not known.is_file() or known.stat().st_size == 0:
-        raise LiveGateRefused(f"the live ledger {known} is missing; restore it, because its ${committed} must keep counting")
+        raise LiveGateRefused(f"the live ledger {known} is missing; restore it, because its {spend_ledger.money(committed)} must keep counting")
     return tip
 
 
@@ -525,8 +525,8 @@ def _write_ledger_note(note: Path, ledger_path: Path, tip: str, committed: Decim
 def _remember_ledger(ledger: spend_ledger.SpendLedger, notes: tuple[Path, ...], seen: list[str]) -> None:
     """Refuse an older copy, then keep every note at the ledger's newest entry for as long as this session runs."""
     if not seen and ledger.state().session_total:
-        raise LiveGateRefused(f"{ledger.path} holds earlier spending but neither {notes[0]} nor {notes[1]} exists, so an older "
-                              "copy could not be recognised; restore one of them")
+        raise LiveGateRefused(f"{ledger.path} holds earlier spending but its note is missing ({' and '.join(map(str, notes))}), "
+                              "so an older copy could not be recognised; restore the note")
 
     def witness(tip: str, committed: Decimal) -> None:
         try:
@@ -539,6 +539,15 @@ def _remember_ledger(ledger: spend_ledger.SpendLedger, notes: tuple[Path, ...], 
         ledger.follow(witness, seen=seen)
     except spend_ledger.LedgerCorrupt as exc:
         raise LiveGateRefused(str(exc)) from None
+
+
+def open_known_ledger(ledger_path: Path) -> spend_ledger.SpendLedger:
+    """The existing live ledger, for correcting it: checked and remembered through the home note, without a key."""
+    note = _home_note()
+    tip = _check_ledger_note(note, ledger_path)
+    ledger = spend_ledger.SpendLedger(ledger_path, mode=spend_ledger.MODE_LIVE)
+    _remember_ledger(ledger, (note,), [] if tip is None else [tip])
+    return ledger
 
 
 def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: Path,
