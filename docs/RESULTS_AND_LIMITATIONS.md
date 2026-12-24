@@ -88,7 +88,7 @@ From the documents, not new analysis.
 - **M6, replay verification of study episodes, and M8, footage from the study: blocked by M5** (same file).
 - **No AI result exists.** `PROJECT.md` section 0.2 ("Blind screenshot-and-keyboard original-game player") states "no AI player has run".
 - **Final M7 text:** chronological study results with hashes and the final limitations section can only be written after M5 and M6 (`docs/COMPLETION_MILESTONES.json`, M7 criterion), and needs owner review.
-- **No release.** Nothing merges to `main` until study results exist (`docs/V1_RELEASE_INTEGRATION_PLAN.md` section 4, step 2).
+- **No release.** No v1 tag or release until study results exist (owner, issue #65, 2026-12-21).
 
 ## 6. Documented negative and null results from the earlier experiment PRs
 
