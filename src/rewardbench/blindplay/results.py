@@ -22,6 +22,7 @@ UNAVAILABLE = "unavailable"
 TIMEOUT_OUTCOME = "frame_budget_exhausted"
 CENSORED = "CENSORED_BY_REQUEST_LIMIT"
 MOCK_LABEL = "MOCK MODEL - NOT AI, NOT A RESULT"
+LABELS = {"mock": MOCK_LABEL, "ai": "AI session", "scripted": "scripted NON-AI baseline", "unknown": "player type unavailable"}
 BUDGET_REJECTION = "request budget exhausted"   # session.Session.handle: later requests are refused, the session is not ended
 
 
@@ -69,6 +70,39 @@ def is_mock_model(host: dict[str, Any] | None) -> bool:
     """Whether the recorded gateway talked to a mock instead of a model, from the host's own manifest."""
     return (_get(host, "gateway_session", "transport_offline") is True or _get(host, "gateway_session", "ledger_mode") == "offline-mock"
             or _get(host, "gateway_session", "transport_reaches_provider") is False)
+
+
+def player_kind(host: dict[str, Any] | None, referee: dict[str, Any] | None) -> str:
+    """``mock``, ``ai``, ``scripted`` or ``unknown``. Only the host knows what stood behind the player, so without its record,
+    or when it does not clearly say, the answer is ``unknown``: never a baseline by default."""
+    if is_mock_model(host):
+        return "mock"
+    recorded = (_get(host, "player_is_ai"), _get(referee, "player", "is_ai"))
+    if recorded == (True, True):
+        return "ai"
+    if recorded == (False, False) and _get(host, "config", "mode") == "scripted" and _get(host, "gateway_session") == UNAVAILABLE:
+        return "scripted"
+    return "unknown"
+
+
+def _gateway_chain(host: dict[str, Any] | None, records: list[dict[str, Any]] | None, errors: int, kind: str) -> Any:
+    """Is the record of what the model was sent and said there, whole and unchanged? Only a scripted player has none."""
+    expected = _get(host, "gateway_session", "transcript_records")
+    if records is None:
+        return UNAVAILABLE if kind == "scripted" else {"valid": False, "note": "missing"}
+    if errors:
+        return {"valid": False, "parse_errors": errors}
+    if not records:
+        if _get(host, "gateway_session") == UNAVAILABLE and _get(host, "config", "mode") != "model" or expected == 0:
+            return {"valid": True, "records": 0, "note": "empty gateway transcript (no model gateway activity)"}
+        return {"valid": False, "records": 0, "note": "empty although a model gateway was used"}
+    chain = model_gateway.verify_transcript(records)
+    tip = _get(host, "gateway_session", "transcript_tip_sha256")
+    if chain.get("valid") and tip != UNAVAILABLE and tip != chain.get("tip_sha256"):
+        return {**chain, "valid": False, "note": "tip differs from host manifest"}
+    if chain.get("valid") and expected not in (UNAVAILABLE, len(records)):
+        return {**chain, "valid": False, "note": f"{len(records)} records, but the host manifest says {expected}"}
+    return chain
 
 
 def _condition(root: Path) -> dict[str, Any]:
@@ -144,11 +178,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         is_ai = UNAVAILABLE
         if len(known) > 1:
             problems.append("host and referee manifests disagree on player_is_ai")
-    label = {True: "AI session", False: "scripted NON-AI baseline"}.get(is_ai, "player type unavailable")
-    mock_model = is_mock_model(host)
-    if mock_model:
-        label = MOCK_LABEL
-    header = {"player_is_ai": is_ai, "label": label, "mock_model": mock_model, "player_label": _get(rsess, "player", "label"),
+    kind = player_kind(host, rsess)
+    header = {"player_is_ai": is_ai, "label": LABELS[kind], "mock_model": UNAVAILABLE if kind == "unknown" else kind == "mock", "player_label": _get(rsess, "player", "label"),
               "keyset": _get(rsess, "player_contract", "keyset"), "seed": _get(rsess, "environment", "seed"),
               "script": _get(host, "config", "script"), "script_seed": _get(host, "config", "script_seed"),
               "mode": _get(host, "config", "mode"), "session_dir": str(root),
@@ -211,6 +242,10 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     if censoring["flag"] == CENSORED:
         why.append(f"{CENSORED}: {len(rows)} of {planned} planned episodes finished; limit max_requests={censoring['max_requests']}, "
                    f"requests used {censoring['requests_used']}")
+    gw_records, gw_err = _read_jsonl(root / "gateway_transcript.jsonl")
+    chain = _gateway_chain(host, gw_records, gw_err, kind)
+    if chain != UNAVAILABLE and chain.get("valid") is not True:
+        why.append(f"gateway transcript is not usable: {chain.get('note') or chain}")
     completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows), "host_status": host_status,
                     "referee_status": ref_status, "player_exit_code": exit_code,
                     "watchdog_fired": _get(host, "watchdog_fired"), "stop_reason": stop_reason,
@@ -246,18 +281,6 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     host_hashes = [(e.get("response") or {})["image"].get("sha256") for e in htrans or []
                    if isinstance((e.get("response") or {}).get("image"), dict)]
     host_vs_referee: Any = UNAVAILABLE if htrans is None or ptrans is None else host_hashes == transcript_hashes
-    gw_records, gw_err = _read_jsonl(root / "gateway_transcript.jsonl")
-    if gw_records is None:
-        chain: Any = UNAVAILABLE
-    elif not gw_records and gw_err == 0:
-        chain = {"valid": True, "records": 0, "note": "empty gateway transcript (no model gateway activity)"}
-    elif gw_err:
-        chain = {"valid": False, "parse_errors": gw_err}
-    else:
-        chain = model_gateway.verify_transcript(gw_records)
-        tip = _get(host, "gateway_session", "transcript_tip_sha256")
-        if chain.get("valid") and tip != UNAVAILABLE and tip != chain.get("tip_sha256"):
-            chain = {**chain, "valid": False, "note": "tip differs from host manifest"}
     receipt: Any = _replay_copy(ref) if run_replay else UNAVAILABLE
     required = (root / "host_session.json", root / "host_transcript.jsonl", ref / "session.json", ref / "episodes.jsonl",
                 ref / "player_transcript.jsonl", ref / "referee.jsonl")
@@ -283,7 +306,7 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
 
     return {"schema": "react.blindplay.results-summary.v1", "header": header, "episodes": rows,
             "outcome_counts": _counts(rows), "completeness": completeness, "integrity": integrity,
-            "cost": _cost(host, gw_records, is_ai, chain)}
+            "cost": _cost(host, gw_records, kind, chain)}
 
 
 def _counts(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -293,10 +316,10 @@ def _counts(rows: list[dict[str, Any]]) -> dict[str, int]:
     return out
 
 
-def _cost(host: dict[str, Any] | None, records: list[dict[str, Any]] | None, is_ai: Any, chain: Any) -> dict[str, Any]:
+def _cost(host: dict[str, Any] | None, records: list[dict[str, Any]] | None, kind: str, chain: Any) -> dict[str, Any]:
     if host is None:
         return {"available": False, "note": UNAVAILABLE}
-    if _get(host, "gateway_session") == UNAVAILABLE and is_ai is False:
+    if kind == "scripted":
         return {"available": True, "model_calls": 0, "input_tokens": 0, "output_tokens": 0, "charged_usd": "0",
                 "note": "no model gateway: scripted player, nothing was billed"}
     if records is None:

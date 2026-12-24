@@ -148,15 +148,11 @@ def build_label(manifest: dict[str, Any], session_sha256: str, episodes: list[di
                 host: dict[str, Any] | None = None) -> dict[str, Any]:
     """Label facts come from the recorded manifests and referee record only. Only the host's says what stood behind the gateway."""
     player = manifest["player"]
-    mock_model = results.is_mock_model(host)
-    if mock_model:
-        kind = results.MOCK_LABEL
-    elif player["is_ai"]:
-        kind = "AI PLAYER (as recorded)" if host is not None else "AI PLAYER (as recorded; host record missing)"
-    else:
-        kind = "SCRIPTED NON-AI PLAYER (as recorded)"
+    known = results.player_kind(host, manifest)
+    kind = {"mock": results.MOCK_LABEL, "ai": "AI PLAYER (as recorded)", "scripted": "SCRIPTED NON-AI PLAYER (as recorded)",
+            "unknown": "PLAYER TYPE UNKNOWN (host record missing or inconsistent)"}[known]
     return {"banner": BANNER, "session_sha256_prefix": session_sha256[:12], "player_label": player["label"],
-            "player_is_ai": bool(player["is_ai"]), "player_kind": kind, "mock_model": mock_model,
+            "player_is_ai": None if known == "unknown" else bool(player["is_ai"]), "player_kind": kind, "mock_model": known == "mock",
             "outcomes": {e["episode"]: e["outcome"] for e in episodes}}
 
 
@@ -244,8 +240,7 @@ def render(session_dir: Path, out: Path, *, every: int = 1, episode: int | None 
         frames, check = _capture_pass(copy, work / "capture", every)
         if check["capture_pass_mismatches"]:
             raise FootageRefused("capture pass differs from the recording: " + "; ".join(check["capture_pass_mismatches"][:5]))
-        host_path = session_dir.resolve().parent / "host_session.json"
-        host = json.loads(host_path.read_text(encoding="utf-8")) if host_path.is_file() else None
+        host = results._read_json(session_dir.resolve().parent / "host_session.json")
         label = build_label(manifest, session_sha, episodes, host)
         episode_numbers = sorted({f["episode"] for f in frames})
         if episode is not None:

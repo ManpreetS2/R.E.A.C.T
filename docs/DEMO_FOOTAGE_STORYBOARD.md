@@ -40,7 +40,7 @@ Notes for the owner:
 
 - It reads a recorded blind-play session directory (the session folder or its `referee` folder) and writes to a **new** output directory. It never overwrites.
 - It is **not run as part of this storyboard.** It needs the blind-play extras (`pip install -e ".[dev,blindplay]"` and `python -m playwright install chromium`).
-- Each frame carries a "REPLAY OF RECORDED SESSION" label. Keep that label in any published clip. A session played by the mock provider is also labelled "MOCK MODEL - NOT AI, NOT A RESULT", and such a clip is a rehearsal, never M8 evidence.
+- Each frame carries a "REPLAY OF RECORDED SESSION" label. Keep that label in any published clip. A session played by the mock provider is also labelled "MOCK MODEL - NOT AI, NOT A RESULT", and such a clip is a rehearsal, never M8 evidence. Without the host record beside it, a recording is labelled "PLAYER TYPE UNKNOWN"; do not publish such a clip.
 - Only use sessions the owner has approved for sharing. Do not publish raw or private data.
 - Terminal shots (3 to 5, 7) are ordinary screen captures of the commands above. The footage tool applies only to blind-play sessions.
 

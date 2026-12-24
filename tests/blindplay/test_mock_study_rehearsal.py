@@ -21,6 +21,7 @@ import pytest
 from rewardbench.blindplay import footage, host as host_mod, isolation, model_gateway as mg, model_providers as mp, results, spend_ledger as sl
 
 MOCK = "MOCK MODEL - NOT AI, NOT A RESULT"
+UNKNOWN = "PLAYER TYPE UNKNOWN (host record missing or inconsistent)"
 
 
 def _browser_reason() -> str | None:
@@ -115,6 +116,38 @@ def test_only_the_official_connection_counts_as_reaching_the_provider():
     assert transport(lambda timeout: None).reaches_provider is False
 
 
+@pytest.mark.parametrize("damage", ["missing", "unreadable"])
+@pytest.mark.parametrize("is_ai", [True, False])
+def test_without_a_host_record_the_player_is_unknown_never_a_baseline(tmp_path, damage, is_ai):
+    root = _hand_built(tmp_path / "s", is_ai=is_ai)
+    (root / "host_session.json").unlink() if damage == "missing" else (root / "host_session.json").write_text("{", encoding="utf-8")
+    s = results.summarize(root)
+    assert s["header"]["label"] == "player type unavailable" and s["header"]["mock_model"] == "unavailable"
+    assert "BASELINE" not in results.render_text(s) and s["completeness"]["incomplete"] and not s["integrity"]["ok"]
+
+
+@pytest.mark.parametrize("change,kind", [
+    ({}, "scripted"), ({"config": {"mode": "model"}}, "unknown"), ({"config": {}}, "unknown"),
+    ({"gateway_session": {"stop_reason": "session_over"}}, "unknown"), ({"player_is_ai": True}, "unknown"),
+])
+def test_only_a_confirmed_scripted_session_is_a_baseline(change, kind):
+    host = {"player_is_ai": False, "config": {"mode": "scripted"}, "gateway_session": None, **change}
+    assert results.player_kind(host, {"player": {"is_ai": False}}) == kind
+
+
+@pytest.mark.parametrize("damage", ["deleted", "emptied", "last record lost"])
+@pytest.mark.parametrize("real", [True, False])
+def test_a_lost_gateway_transcript_is_neither_complete_nor_ok(tmp_path, damage, real):
+    root = _hand_built(tmp_path / "s", is_ai=real, **({"transport_offline": False, "ledger_mode": "live", "transport_reaches_provider": True} if real else {}))
+    assert results.summarize(root)["integrity"]["checks"]["gateway_chain_valid"] is True
+    path = root / "gateway_transcript.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.unlink() if damage == "deleted" else path.write_text("".join(lines[:-1] if damage == "last record lost" else []), encoding="utf-8")
+    s = results.summarize(root)
+    assert s["completeness"]["flag"] == "INCOMPLETE" and any("gateway transcript" in r for r in s["completeness"]["reasons"])
+    assert s["integrity"]["checks"]["gateway_chain_valid"] is False and not s["integrity"]["ok"]
+
+
 # ---------------------------------------------------------------- footage, with the browser passes replaced
 @pytest.fixture
 def no_browser(monkeypatch):
@@ -135,10 +168,12 @@ def test_footage_of_a_mock_session_is_labelled_mock_from_either_folder(tmp_path,
         assert MOCK in side["label"]["label_text_line1_example"]
 
 
-def test_footage_does_not_call_an_unconfirmed_player_simply_ai(tmp_path, no_browser):
-    root = _hand_built(tmp_path / "s", is_ai=True)
+@pytest.mark.parametrize("is_ai", [True, False])
+def test_footage_without_a_host_record_says_the_player_is_unknown(tmp_path, no_browser, is_ai):
+    root = _hand_built(tmp_path / "s", is_ai=is_ai)
     (root / "host_session.json").unlink()
-    assert "host record missing" in footage.render(root / "referee", tmp_path / "out")["label"]["player_kind"]
+    label = footage.render(root / "referee", tmp_path / "out")["label"]
+    assert label["player_kind"] == UNKNOWN and label["player_is_ai"] is None and UNKNOWN in label["label_text_line1_example"]
 
 
 def test_footage_does_not_hold_every_frame_in_memory(tmp_path, no_browser, monkeypatch):
