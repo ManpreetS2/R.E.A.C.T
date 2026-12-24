@@ -10,7 +10,8 @@ Opening the gate takes all of the following, checked in this order, and each fai
 3. an owner-written authorization file: exact fields, no placeholders, not expired, recent price check, bound to the exact
    configuration hash and the exact clean git commit, thinking setting supported,
 4. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
-5. a live ledger whose opening balance includes the spending already recorded elsewhere.
+5. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
+   earlier live session used (a note beside the credential file remembers it).
 
 ``live_session.py`` adds a human confirmation at a real terminal on top.
 
@@ -52,6 +53,7 @@ _ALLOWED_WIRE_FIELDS = frozenset({"model", "max_tokens", "system", "tools", "too
 _AMBIENT_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
 _KEY_FORMAT = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,250}")
 _PLACEHOLDER = "OWNER_"
+LEDGER_NOTE = "react-live-ledger.json"
 REPOSITORY = Path(__file__).resolve().parents[3]
 DISABLED_MESSAGE = ("live model calls are disabled (model_gateway.LIVE_CALLS_PERMITTED is False). Enabling them needs owner "
                     "authorization, pre-registration and a reviewed commit; see docs/LIVE_TRANSPORT_PREPARATION.md")
@@ -453,6 +455,37 @@ def _open_ledger(path: Path, opening: Decimal) -> spend_ledger.SpendLedger:
     return ledger
 
 
+def _check_ledger_note(note: Path, ledger_path: Path) -> None:
+    """One live ledger for every attempt. A fresh ledger would start again at the opening balance and forget what earlier
+    attempts spent, so the caps would no longer be cumulative."""
+    try:
+        raw = note.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return
+    except (OSError, UnicodeError) as exc:
+        raise LiveGateRefused(f"cannot read {note}: {type(exc).__name__}") from None
+    try:
+        known = Path(json.loads(raw)["ledger"])
+    except (ValueError, KeyError, TypeError):
+        raise LiveGateRefused(f"{note} does not name the live ledger; find the ledger of the earlier session before spending") from None
+    if known != Path(ledger_path).resolve():
+        raise LiveGateRefused(f"earlier live spending is recorded in {known}; use that ledger, not a new one")
+    if not known.exists():
+        raise LiveGateRefused(f"the live ledger {known} is missing; restore it, because its spending must keep counting")
+
+
+def _write_ledger_note(note: Path, ledger_path: Path) -> None:
+    try:
+        with open(note, "x", encoding="utf-8") as f:
+            f.write(json.dumps({"ledger": str(Path(ledger_path).resolve())}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except FileExistsError:   # another start wrote it first; it must name the same ledger
+        _check_ledger_note(note, ledger_path)
+    except OSError as exc:
+        raise LiveGateRefused(f"cannot write {note}: {type(exc).__name__}") from None
+
+
 def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: Path,
               connection_factory: Callable[[float], http.client.HTTPConnection] = _https_connection,
               state: Callable[[], Mapping[str, Any]] = git_state, now: Callable[[], datetime] | None = None) -> LiveSession:
@@ -468,5 +501,8 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
         raise LiveGateRefused(f"the authorization's settings are not valid: {exc}") from None
     _check_authorization(auth, config, now=(now or (lambda: datetime.now(timezone.utc)))(), state=state())
     secret = read_credential(credential_path)
+    note = Path(credential_path).resolve().parent / LEDGER_NOTE
+    _check_ledger_note(note, ledger_path)
     ledger = _open_ledger(ledger_path, opening)
+    _write_ledger_note(note, ledger_path)
     return LiveSession(auth, config, adapter, AnthropicLiveTransport(auth, secret, connection_factory), ledger)

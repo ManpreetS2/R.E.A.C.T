@@ -200,12 +200,27 @@ Not to be done until authorized. In order:
 4. In their own terminal, the owner runs the command below and types the confirmation sentence:
 
 ```powershell
-.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization <file> --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger <new-file-outside-repo> --out runs\blind-visual\<new-id>
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization <file> --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger <ledger-file-outside-repo> --out runs\blind-visual\<new-id>
 ```
 
 5. Whatever happens is reported. Then set the flag back to False in a new commit unless further sessions are authorized.
 
 The authorization file must name the commit that sets the flag, so a commit message or file cannot pre-approve itself.
+
+### Notes from the offline rehearsal (2026-12-24, mock server only; nothing here authorizes a call)
+
+* **One ledger for every attempt.** The first run creates the ledger file. A second attempt and the study must name the *same* file: a
+  new one would start again at $0.106019 and forget what the first attempt spent. The gate now enforces this with a small note,
+  `react-live-ledger.json`, beside the credential file, and refuses a different or missing ledger. Keep that note when you delete the key,
+  and put any later key file in the same folder.
+* **Step 3 cannot be met as written.** With the flag True, tests that pin it to False fail by design (in `test_live_transport.py`,
+  `test_local_vlm.py`, `test_model_gateway.py` and `test_ollama_adapter.py`), and most of
+  `test_ollama_adapter.py` fails with them because the parked Track B adapter refuses to run while the flag is open. The owner has to decide
+  how the flag commit is accepted, for example: CI green on its parent, and a diff that changes only that one line.
+* **Credit.** The pricing page now states a minimum purchase of $5. The $1 organization and workspace limits still apply.
+* **Region.** A workspace set to US-only inference is billed at 1.1 times the listed price, which the ledger does not know about. Leave the
+  workspace on global routing, or reconcile the difference.
+* **Prices** for `claude-haiku-5-5` were unchanged on the pricing page on 2026-12-24. The owner's own check within 7 days is still required.
 
 ## Scripted baselines and `--max-requests` (Mission 018)
 

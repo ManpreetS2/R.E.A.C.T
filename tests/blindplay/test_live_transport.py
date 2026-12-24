@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import http.client
+import importlib.util
 import io
 import json
 import re
@@ -24,8 +25,8 @@ from pathlib import Path
 
 import pytest
 
-from rewardbench.blindplay import (contract, live_session, live_transport as lt, model_gateway as mg, model_providers as mp,
-                                   spend_ledger as sl)
+from rewardbench.blindplay import (contract, host as host_mod, live_session, live_transport as lt, model_gateway as mg,
+                                   model_providers as mp, offline_demo, spend_ledger as sl)
 
 PACKAGE = Path(contract.__file__).resolve().parent
 FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE-not-a-real-key"
@@ -886,3 +887,105 @@ def test_the_transcript_chain_and_ledger_agree_after_a_live_shaped_session(owner
     assert session.ledger.state().spent - Decimal("0.106019") == Decimal(check["charged_usd"])
     assert hashlib.sha256(FAKE_KEY.encode()).hexdigest() not in json.dumps(records) and FAKE_KEY not in json.dumps(records)
     assert gateway.manifest()["is_model"] is True and gateway.manifest()["transport_offline"] is False
+
+
+# ---------------------------------------------------------------- M1 rehearsal: the owner's own command, mock API, no sandbox
+def _screen_only_host(monkeypatch, game):
+    """The real host broker and the real player loop, with a fake referee and no sandbox, so this runs on every platform."""
+    monkeypatch.setattr(host_mod.isolation, "supported", lambda: None)
+    monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: [])
+
+    def run(self):
+        self.started = "test"
+        self._referee_call = lambda request: json.dumps(
+            contract.brief(episode_frame_budget=8000, max_episodes=1, version=contract.V2) if request["tool"] == "brief"
+            else game.observation(request.get("frames", 0))).encode() + b"\n"
+        spec = importlib.util.spec_from_file_location("player_runtime_rehearsal", PACKAGE / "player_runtime" / "runtime.py")
+        runtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        runtime.report = lambda **fields: None
+        pipe = runtime.Host.__new__(runtime.Host)
+        pipe.raw = lambda line: json.loads(self._handle_line(line.rstrip(b"\n"), False)[0])
+        runtime.run_model_session(pipe)
+        self.status = "closed"
+        self._write_manifest()
+        for f in self._files.values():
+            f.close()
+        return self._manifest()
+
+    monkeypatch.setattr(host_mod.Host, "run", run)
+
+
+def _rehearse(owner, server, monkeypatch, out):
+    session = gate(owner, connection=server.connection)
+    _screen_only_host(monkeypatch, Game())
+    return session, live_session.run_session(session, out=out, ledger_path=owner["ledger"], player_label="pytest mock API (NOT A MODEL)")
+
+
+def test_the_audit_of_a_clean_live_session_agrees_with_a_ledger_that_opened_with_earlier_spending(owner, api, live_flag, monkeypatch, tmp_path):
+    server = api([lambda i=i: (200, {}, message([tool_use(f"c{i}")])) for i in range(30)])
+    session, report = _rehearse(owner, server, monkeypatch, tmp_path / "first")
+    assert report["gateway"]["stop_reason"] == "model_call_limit" and len(server.requests) == 30
+    audit = report["audit"]
+    assert audit["ledger_matches_transcript"] is True
+    assert Decimal(audit["session_charged_usd"]) == Decimal(report["gateway"]["charged_usd"]) == 30 * Decimal("0.000525")
+    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + 30 * Decimal("0.000525")
+    # a second session in the same ledger is compared with its own charges, not with everything spent so far
+    _, second = _rehearse(owner, api([(200, {}, message([tool_use("d0")])), (401, {}, api_error("authentication_error", "x"))]),
+                          monkeypatch, tmp_path / "second")
+    assert second["gateway"]["stop_reason"] == "provider_rejected_401" and second["audit"]["ledger_matches_transcript"] is True
+
+
+def test_the_audit_still_reports_a_charge_the_transcript_does_not_have(owner, api, live_flag, monkeypatch, tmp_path):
+    session, _ = _rehearse(owner, api([(401, {}, api_error("authentication_error", "x"))]), monkeypatch, tmp_path / "s")
+    extra = session.ledger.reserve(session="s", call=99, worst_case="0.01", session_cap="1", cumulative_cap="1")
+    session.ledger.settle(extra, charged="0.01", basis="test")
+    assert offline_demo.audit_session(tmp_path / "s", owner["ledger"])["ledger_matches_transcript"] is False
+
+
+def test_the_audit_works_after_a_crash_cut_the_last_transcript_line(owner, api, live_flag, monkeypatch, tmp_path):
+    session, _ = _rehearse(owner, api([(200, {}, message([tool_use()])), (401, {}, api_error("authentication_error", "x"))]),
+                           monkeypatch, tmp_path / "s")
+    session.ledger.reserve(session="s", call=3, worst_case="0.01", session_cap="1", cumulative_cap="1")   # in flight at the crash
+    with open(tmp_path / "s" / "gateway_transcript.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"event": "model_call", "call": 3, "mess')
+    audit = offline_demo.audit_session(tmp_path / "s", owner["ledger"])
+    assert audit["unreadable_transcript_lines"] == 1 and len(audit["ledger_open_reservations"]) == 1
+    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + Decimal("0.000525") + Decimal("0.01")
+
+
+def test_a_models_own_words_are_not_reported_as_a_leak(owner, api, live_flag, monkeypatch, tmp_path):
+    server = api([(200, {}, message([{"type": "text", "text": "Fuel 950, altitude low."}, tool_use("a")])),
+                  (200, {}, message([tool_use("b")])), (401, {}, api_error("authentication_error", "x"))])
+    _, report = _rehearse(owner, server, monkeypatch, tmp_path / "s")
+    assert report["audit"]["model_call_records"] == 3 and report["audit"]["privileged_words_sent"] == []
+
+
+def test_a_second_attempt_cannot_start_a_fresh_ledger_and_forget_the_first(owner, api, live_flag, tmp_path):
+    _, gateway, _, _ = build(owner, api([(500, {}, api_error("api_error", "boom")), (200, {}, message([tool_use()]))]))
+    gateway.turn()
+    first = sl.SpendLedger(owner["ledger"], mode=sl.MODE_LIVE).state().committed
+    assert first > Decimal("0.106019")
+    # a new approval, as the protocol requires for a second attempt, but the documented "new file" for the ledger
+    owner["authorization"].write_text(json.dumps(authorization(approved_by="pytest, attempt 2")), encoding="utf-8")
+    fresh = {**owner, "ledger": tmp_path / "ledger_2.jsonl"}
+    with pytest.raises(lt.LiveGateRefused, match="live_ledger.jsonl"):
+        gate(fresh)
+    assert not fresh["ledger"].exists()
+    assert gate(owner).ledger.state().committed == first, "the same ledger carries the first attempt's spending on"
+
+
+def test_a_lost_ledger_is_refused_not_recreated(owner, live_flag):
+    gate(owner)
+    owner["ledger"].unlink()
+    with pytest.raises(lt.LiveGateRefused, match="missing"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+@pytest.mark.parametrize("damage", ["", "not json", "[]", '{"ledger": 7}'])
+def test_an_unreadable_ledger_note_is_refused(owner, live_flag, damage):
+    gate(owner)
+    (owner["credential"].parent / lt.LEDGER_NOTE).write_text(damage, encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match=lt.LEDGER_NOTE):
+        gate(owner)
