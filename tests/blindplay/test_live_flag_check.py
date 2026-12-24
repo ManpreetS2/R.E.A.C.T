@@ -28,7 +28,7 @@ def test_offline():
 
 def _run(tmp_path, listed, sample=SAMPLE):
     (tmp_path / "test_sample.py").write_text(sample, encoding="utf-8")
-    (tmp_path / "list.json").write_text(json.dumps({"every_system": listed, "sandbox_systems": []}), encoding="utf-8")
+    (tmp_path / "list.json").write_text(json.dumps({"every_system": listed, "windows_and_macos": [], "windows_only": []}), encoding="utf-8")
     return subprocess.run([sys.executable, str(SCRIPT), "--tests", str(tmp_path), "--list", str(tmp_path / "list.json")],
                           capture_output=True, text=True, timeout=120, cwd=tmp_path)
 
@@ -53,7 +53,7 @@ def test_the_committed_list_names_real_tests():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     lists = json.loads(module.LIST.read_text(encoding="utf-8"))
-    names = lists["every_system"] + lists["sandbox_systems"]
+    names = lists["every_system"] + lists["windows_and_macos"] + lists["windows_only"]
     assert len(names) == len(set(names)) > 0
     for name in names:
         file, test = name.split("::")

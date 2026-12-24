@@ -57,7 +57,11 @@ def main(argv: list[str] | None = None) -> int:
     from rewardbench.blindplay import model_gateway
 
     listed = json.loads(args.list.read_text(encoding="utf-8"))
-    expected = set(listed["every_system"]) | (set(listed["sandbox_systems"]) if sandboxed else set())
+    expected = set(listed["every_system"])
+    if sandboxed:
+        expected |= set(listed["windows_and_macos"])
+    if sys.platform == "win32":
+        expected |= set(listed["windows_only"])
     model_gateway.LIVE_CALLS_PERMITTED = True
     _block_the_network()
     seen = _Failures()
