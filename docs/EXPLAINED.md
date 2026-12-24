@@ -44,9 +44,9 @@ They are easy to mix up, and they answer different questions.
 
 - **Main experiment:** the game, the referee and the safety limits are built, and the fixed scripts have been run.
   **No AI has played yet**, so there is no answer yet. The next step costs a little money and waits for the owner.
-- **Earlier experiment:** two small paid trials were run with one AI model. **Neither showed that feedback helped it
-  improve.** The details are in the [first](assets/study-v2-pilot/RESULTS.md) and
-  [second](assets/study-v3/PILOT_RESULTS.md) trial reports.
+- **Earlier experiment:** two small paid trials were run with one AI model, after two single test calls (Missions 006
+  and 008). **Neither trial showed that feedback helped it improve.** The details are in the
+  [first](assets/study-v2-pilot/RESULTS.md) and [second](assets/study-v3/PILOT_RESULTS.md) trial reports.
 
 Even a good result would be limited. One AI, one game and a few tries cannot show that AI in general learns this way. The AI
 may also already know about rocket games from its training.
@@ -62,7 +62,7 @@ may also already know about rocket games from its training.
 | Baseline | A simple comparison player that is not an AI |
 | Mock | A scripted stand-in used to test the equipment for free |
 | Seed | A number that picks the starting position, so a start can be repeated |
-| Held-out | Starting positions kept secret until the final check |
+| Held-out | Starting positions set aside, not used until the final check |
 
 ## Where to go next
 
