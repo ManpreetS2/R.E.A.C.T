@@ -46,7 +46,7 @@ def require_human(auth: live_transport.LiveAuthorization, *, stdin: TextIO, stdo
 
 def confirm_console_total(session: live_transport.LiveSession, *, stdin: TextIO, stdout: TextIO) -> None:
     """Compare the ledger with the provider's own total: the only check that still works when every local record is gone."""
-    if not stdin.isatty():
+    if stdin.isatty() is not True:
         raise live_transport.LiveGateRefused("a person must state the Console total at a real terminal; input is not a terminal")
     state = session.ledger.state()
     known = state.committed - state.opening   # the opening balance was spent at another provider

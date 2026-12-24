@@ -117,10 +117,10 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 1 | `LIVE_CALLS_PERMITTED` True, in a reviewed commit | **Now.** Nothing else is even read |
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
-| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, checkout dirty or not at the authorized commit |
+| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, opening balance below $0.106019, checkout dirty or not at the authorized commit |
 | 5 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
-| 6 | Live ledger | A mock ledger, or missing the authorized opening balance |
-| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, or the exact sentence is not typed |
+| 6 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
+| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, the Console total is above the ledger's, or the exact sentence is not typed |
 
 After that, the gateway requires the transport to be bound to the exact configuration hash and to a live ledger. The transport re-checks the flag on every send and refuses unexpected request
 fields, any other model, and calls beyond the authorized number.
@@ -197,7 +197,7 @@ Not to be done until authorized. In order:
 1. Owner records decisions in `PROJECT.md`, and in a reviewed commit sets `LIVE_CALLS_PERMITTED = True`.
 2. Owner re-checks prices, then fills in the output of `python -m rewardbench.blindplay.live_session template`, adding that commit, and stores it outside the repository.
 3. CI is green on that commit, and the checkout is clean.
-4. In their own terminal, the owner runs the command below and types the confirmation sentence:
+4. In their own terminal, the owner runs the command below and types the Console total and then the confirmation sentence:
 
 ```powershell
 .\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization <file> --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger <ledger-file-outside-repo> --out runs\blind-visual\<new-id>
@@ -210,17 +210,51 @@ The authorization file must name the commit that sets the flag, so a commit mess
 ### Notes from the offline rehearsal (2026-12-24, mock server only; nothing here authorizes a call)
 
 * **One ledger for every attempt.** The first run creates the ledger file. A second attempt and the study must name the *same* file: a
-  new one would start again at $0.106019 and forget what the first attempt spent. The gate now enforces this with a small note,
-  `react-live-ledger.json`, beside the credential file, and refuses a different or missing ledger. Keep that note when you delete the key,
-  and put any later key file in the same folder.
+  new one would start again at $0.106019 and forget what the first attempt spent. The gate remembers the ledger and its newest entry in two
+  notes, `react-live-ledger.json` beside the credential file and `.react-live-ledger.json` in your home folder. It refuses another ledger, a
+  missing one, an older copy, and a ledger with earlier charges when both notes are gone. Keep the ledger and both notes when you delete the key.
+* **What local files cannot detect.** If the ledger and both notes are all deleted, or all put back to the same older state, or if you use
+  another computer or user account, the gate sees a first run and the earlier spending is forgotten. Only Anthropic's own records show it.
+  So before every session, open Console → Usage and Cost and add up everything this project has ever spent, over all keys and workspaces,
+  deleted ones too. The command asks for that total first and refuses if it is a cent or more above the ledger's. It relies on the number you
+  type, and the Console may lag, so wait and look again if you ran a session recently.
+* **The limits are now checked.** The gate refuses a session cap above $0.50, a cumulative cap above $1.00 and an opening balance below $0.106019.
+  **This needs a decision before the study:** the protocol (D10) sets the study session's cap to the remaining balance, not $0.50, so the study
+  needs its own reviewed change here. The protocol was not changed.
+* **After a crash,** `ledger_matches_transcript` is False while the ledger has any open charge or the transcript has an unreadable line. Compare
+  with the Console and `reconcile` the open charge before the next session.
 * **Step 3 cannot be met as written.** With the flag True, tests that pin it to False fail by design (in `test_live_transport.py`,
   `test_local_vlm.py`, `test_model_gateway.py` and `test_ollama_adapter.py`), and most of
-  `test_ollama_adapter.py` fails with them because the parked Track B adapter refuses to run while the flag is open. The owner has to decide
-  how the flag commit is accepted, for example: CI green on its parent, and a diff that changes only that one line.
+  `test_ollama_adapter.py` fails with them because the parked Track B adapter refuses to run while the flag is open. See the proposal below.
 * **Credit.** The pricing page now states a minimum purchase of $5. The $1 organization and workspace limits still apply.
 * **Region.** A workspace set to US-only inference is billed at 1.1 times the listed price, which the ledger does not know about. Leave the
   workspace on global routing, or reconcile the difference.
 * **Prices** for `claude-haiku-5-5` were unchanged on the pricing page on 2026-12-24. The owner's own check within 7 days is still required.
+
+### Proposal for the owner: how to open the flag for one session
+
+**A proposal only. It is not decided, it approves nothing, and it does not replace the numbered steps above until the owner says so.**
+
+1. `main` stays at `LIVE_CALLS_PERMITTED = False`, always. CI must be green on the `main` commit used as the parent.
+2. Make a branch from that commit, for example `live/smoke-1`, with one commit that changes only that line to `True`. The branch is **never
+   merged**. A reviewer confirms that the diff is that single line and that the parent is the green commit.
+3. CI on that branch will be red. Only the tests listed below may fail. Any other failure stops the attempt.
+4. The owner writes the authorization for that exact commit and checks it out clean. The gate refuses any other commit.
+5. The owner checks the Console total, runs the one session, and reports whatever happens.
+6. Afterwards the owner **deletes the key** in the Console and the key file, keeps the ledger and both notes, and goes back to `main`.
+
+**Tests that may fail with the flag open.** Measured on 2026-12-24 on Linux with #77 and #78 together, by setting the flag in memory only: 52
+failures and errors (parametrised cases counted one by one), all in these tests. The `test_ollama_adapter.py` ones fail because the parked
+Track B adapter refuses to run while this flag is open.
+
+* `test_live_transport.py`: `test_the_real_flag_is_false`, `test_closed_gate_looks_at_nothing`, `test_closed_gate_never_reads_the_credential`, `test_cli_refuses_with_the_gate_closed`
+* `test_local_vlm.py`: `test_local_gates_default_closed_and_loopback_enforced`, `test_h2_m6_local_branch_requires_real_loopback_class_and_local_provider`
+* `test_model_gateway.py`: `test_live_calls_are_disabled`, `test_manifest_gives_full_provenance`
+* `test_ollama_adapter.py`: `test_the_flags_are_closed_in_the_repository`, `test_a_forged_session_cannot_construct_an_adapter_even_with_the_flag_open`, `test_authorization_must_have_exactly_the_expected_fields`, `test_editing_the_authorization_after_confirmation_invalidates_it`, `test_repository_must_be_clean_and_at_the_authorized_commit`, `test_the_opened_session_records_that_the_identity_is_only_server_reported`, `test_a_connection_error_is_a_transport_failure_without_a_second_attempt`, `test_the_call_budget_is_enforced_before_a_request_is_sent`, `test_the_wall_time_cap_stops_the_run_as_incomplete`, `test_closing_the_flag_after_the_gate_stops_the_next_call`, `test_the_request_carries_exactly_the_frozen_configuration`, `test_images_are_the_decoded_png_bytes_never_a_path`, `test_the_prompt_is_neutral_counters_only_and_has_no_oracle_or_action_meanings`, `test_the_last_four_screenshots_are_sent_in_order_with_the_omitted_marker_for_the_rest`, `test_up_to_four_screenshots_have_no_marker`, `test_identical_inputs_give_an_identical_serialized_prompt`, `test_an_observation_with_a_bad_image_is_a_host_error_raised_before_any_request`, `test_every_socket_connects_only_to_127_0_0_1`, `test_each_failure_is_classified_counted_and_never_retried`, `test_the_raw_response_is_preserved_for_private_records`, `test_a_success_after_a_failure_is_a_fresh_independent_call`, `test_the_per_call_timeout_is_a_failure_not_a_wait`, `test_the_timeout_bounds_the_whole_response_not_each_read`, `test_observe_and_act_decisions_map_to_the_p1_requests`
+
+**Not measured:** the sandbox tests, which run only on Windows and macOS. `test_complete_local_loopback_path_in_sandbox` in `test_local_vlm.py`
+and tests in `test_ollama_isolation.py` probably fail there too. The reviewer has to settle the Windows and macOS list on the real branch before
+the owner authorizes its commit, and a failure in any `test_live_transport*` file other than the four above always stops the attempt.
 
 ## Scripted baselines and `--max-requests` (Mission 018)
 
