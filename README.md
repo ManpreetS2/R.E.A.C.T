@@ -82,8 +82,10 @@ verified release scope, repairs, exact evidence, and remaining research limits.
 Python **3.11+** (3.12 recommended) and Node.js (ApolloLander physics).
 
 ```bash
+git clone https://github.com/ManpreetS2/R.E.A.C.T
+cd R.E.A.C.T
 python3.12 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev,analysis,environments]"
 ```
@@ -110,6 +112,9 @@ python -m playwright install chromium
 python -m pytest tests/blindplay -q
 ```
 
+If the Chromium download fails, the browser tests are skipped and the run still passes. Set
+`REACT_REQUIRE_BROWSER=1` to make a missing browser count as a failure.
+
 The isolated player runtime needs Windows or macOS; on Linux it refuses to start and
 those isolation tests are skipped.
 
@@ -121,7 +126,8 @@ python scripts/verify_baseline_results.py baseline-results/2026-12-18-ba902d95
 ```
 
 Check that a recorded blind-play session's referee record agrees with what the game's own screen showed (replays a
-temporary copy in Chromium; needs the blind-play extra; the session folder is only read):
+temporary copy in Chromium; needs the blind-play extra; the session folder is only read). Skip this on a fresh clone:
+it needs a session you have recorded yourself, and none is in the repository:
 
 ```bash
 python scripts/check_hud_agreement.py runs/blind-visual/<id>
@@ -155,7 +161,9 @@ but no feedback-driven improvement: the no-feedback arm improved most and the nu
 The controlled redesign (`docs/STUDY_V3_PROTOCOL.md`) starts every arm from the same fixed failing
 controller (crash-type and timeout-type), measures improvement from that shared start against matched random
 search, and checks whether edits move in the direction the failure calls for. Free tools:
-`python -m rewardbench.study_v3 budget | seed | analyze | rehearse`. Its pilot (Mission 012, 18 calls, $0.063)
+`python -m rewardbench.study_v3 budget`, then `python -m rewardbench.study_v3 rehearse --out runs/v3-rehearsal`
+(scripted mock, about a minute) and `python -m rewardbench.study_v3 analyze --out runs/v3-rehearsal`; `seed` needs
+`--config` files, as shown in the protocol. Its pilot (Mission 012, 18 calls, $0.063)
 gave 17/18 valid controllers but **no evidence of feedback use** by its predeclared rule: from the crash start
 every arm, including no feedback, landed 8/8 after one edit; from the timeout start no arm landed. See
 `docs/assets/study-v3/PILOT_RESULTS.md`.
@@ -204,18 +212,21 @@ See `examples/heldout/README.md` and `docs/DEMO.md`.
 
 ### Launch ApolloLander locally
 
+From the repository root:
+
 ```bash
-cd frontend/apollolander
-python3 -m http.server 8766
+python -m http.server 8766 --directory frontend/apollolander
 ```
 
-Open http://localhost:8766/experiment/index.html
+Open http://localhost:8766/experiment/index.html and press Ctrl+C in the terminal when finished.
 
 ### Example flight replay
 
 Tracked sample (scripted mock; verifies):
 
 `docs/assets/v1-evidence/flights/offline_mock_development_episode.flight.json`
+
+Run this in Python from the repository root:
 
 ```python
 from rewardbench.environments import make_environment
