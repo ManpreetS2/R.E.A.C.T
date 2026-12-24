@@ -97,3 +97,38 @@ def test_bad_usage_exits_2(tmp_path, capsys):
     assert hud_check.main([str(tmp_path), "--json", str(tmp_path / "out.json")]) == 2   # never inside the evidence
     assert "outside the session folder" in capsys.readouterr().err
     assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.parametrize("points", [150, 500, 5])
+def test_landing_points_are_compared_as_whole_numbers(points):
+    message = f"YOU DID IT! PERFECT LANDING {points} POINTS"
+    problems = hud_check.compare_episode(episode("landed_perfect", message, 50), screen(messages=message, score="0050"),
+                                         state(4, score=50))
+    assert len(problems) == 1 and "recorded score 50" in problems[0]
+
+
+@pytest.mark.parametrize("outcome,message", [
+    ("landed_perfect", "YOU DID IT! PERFECT LANDING 50 POINTS"),
+    ("landed_hard", "HARD LANDING YOU ARE STRANDED 50 POINTS"),
+    ("crashed", "FUEL PENALTY -326 LOSS OF SIGNAL"),
+    ("crashed_out_of_fuel_game_over", "OUT OF FUEL GAME OVER"),
+    ("frame_budget_exhausted", ""),
+])
+def test_the_final_score_is_compared_with_the_screen_for_every_ending(outcome, message):
+    # The screen and the last redrawn frame both say 50; only the episode receipt's native_score differs.
+    problems = hud_check.compare_episode(episode(outcome, message, 150), screen(messages=message, score="0050"),
+                                         state(4, score=50))
+    assert any(p.startswith("score: screen '0050', recorded final score 150") for p in problems)
+
+
+@pytest.mark.parametrize("given", ["", "referee"])
+def test_json_is_refused_anywhere_inside_the_session(tmp_path, capsys, monkeypatch, given):
+    session = tmp_path / "session"
+    (session / "referee").mkdir(parents=True)
+    (session / "referee" / "episodes.jsonl").write_text("")
+    (session / "referee" / "session.json").write_text("{}")
+    monkeypatch.setattr(hud_check, "check", lambda ref: pytest.fail("must refuse before replaying"))
+    for target in (session / "out.json", session / "referee" / "out.json"):
+        assert hud_check.main([str(session / given), "--json", str(target)]) == 2
+        assert "outside the session folder" in capsys.readouterr().err
+        assert not target.exists()

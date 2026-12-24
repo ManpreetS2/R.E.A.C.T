@@ -14,6 +14,7 @@ to the recorded one, so it is the text in the recorded picture; nothing is read 
 For each finished episode it compares:
 
 * the on-screen message with the recorded message, and with the wording the game uses for the recorded outcome;
+* the on-screen score with the episode's recorded final score (``native_score``), for every ending;
 * score, fuel, altitude, X and Y velocity with the referee's recorded game state. The game redraws these numbers only
   on every fourth frame, so they are compared with the last recorded frame on which it redrew them.
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
 import sys
 import tempfile
@@ -86,6 +88,20 @@ def _squash(text: Any) -> str:
     return " ".join(str(text).split())
 
 
+def whole_number(text: str) -> int | None:
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def inside_session(target: Path, session: Path, ref: Path) -> bool:
+    """Whether ``target`` lies in the session folder, also when only its ``referee`` folder was named."""
+    ref = ref.resolve()
+    roots = [session.resolve(), ref.parent if ref.name.lower() == "referee" else ref]
+    return any(parent.exists() and parent.samefile(root) for parent in target.resolve().parents for root in roots)
+
+
 def compare_episode(episode: dict[str, Any], hud: dict[str, str], redraw: dict[str, Any] | None) -> list[str]:
     """Plain-language disagreements between one recorded episode and the HUD text; empty means they agree."""
     problems = []
@@ -102,21 +118,24 @@ def compare_episode(episode: dict[str, Any], hud: dict[str, str], redraw: dict[s
     else:
         if OUTCOME_WORDS[outcome] not in shown.upper():
             problems.append(f"recorded outcome {outcome!r}, but the screen shows {shown!r}")
-        if outcome.startswith("landed") and f"{episode['native_score']} POINTS" not in shown.upper():
+        points = [int(n) for n in re.findall(r"(?<![\w.,-])(\d+) POINTS\b", shown.upper())]
+        if outcome.startswith("landed") and points != [episode["native_score"]]:
             problems.append(f"recorded score {episode['native_score']}, but the screen shows {shown!r}")
+    score_differs = whole_number(hud["score"]) != episode["native_score"]
+    native_problem = f"score: screen {hud['score']!r}, recorded final score {episode['native_score']!r}"
     if redraw is None:
+        if score_differs:
+            problems.append(native_problem)
         return problems + ["no recorded frame on which the game redrew its numbers"]
     for name, key, value in (("score", "score", redraw["score"]), ("fuel", "fuel", redraw["fuel"]),
                              ("altitude", "alt", max(0, redraw["altitude"]))):
         if hud[key].strip() != pad4(value):
             problems.append(f"{name}: screen {hud[key]!r}, recorded {pad4(value)!r}")
+    if score_differs and not any(p.startswith("score:") for p in problems):
+        problems.append(native_problem)
     for name, key, value in (("X velocity", "horizSpeed", redraw["vx"]), ("Y velocity", "vertSpeed", redraw["vy"])):
         expected = math.floor(value * VELOCITY_SCALE)
-        try:
-            same = int(hud[key]) == expected      # the game may leave its initial "000" up for zero
-        except ValueError:
-            same = False
-        if not same:
+        if whole_number(hud[key]) != expected:      # the game may leave its initial "000" up for zero
             problems.append(f"{name}: screen {hud[key]!r}, recorded {expected}")
     return problems
 
@@ -190,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.json is not None:
         target = args.json.resolve()
-        if target.exists() or args.session.resolve() in target.parents:
+        if target.exists() or inside_session(target, args.session, ref):
             print("--json must name a new file outside the session folder", file=sys.stderr)
             return 2
     result = check(ref)
