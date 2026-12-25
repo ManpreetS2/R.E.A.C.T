@@ -216,7 +216,7 @@ def test_a_cut_off_referee_log_is_never_complete(tmp_path, cut):
     else:
         path.write_text({"mid-line": text[:-9], "between lines": "".join(text.splitlines(keepends=True)[:-1]), "emptied": ""}[cut], encoding="utf-8")
     s = results.summarize(root)
-    assert s["completeness"]["flag"] == "INCOMPLETE" and any("referee.jsonl is" in r for r in s["completeness"]["reasons"])
+    assert s["completeness"]["flag"] == "INCOMPLETE" and any("referee/referee.jsonl" in r for r in s["completeness"]["reasons"])
     assert not s["integrity"]["ok"] and len(s["episodes"]) == 2
 
 

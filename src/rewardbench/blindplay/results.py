@@ -317,7 +317,7 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
                 "referee/player_transcript.jsonl", "referee/referee.jsonl")
     chain_bad = chain != UNAVAILABLE and chain.get("valid") is not True
     faults: dict[str, list[str]] = {
-        "required_files_present": [f"{name} is missing" for name in required if not (root / name).is_file()],
+        "required_files_present": [f"{name} missing" for name in required if not (root / name).is_file()],
         "screenshots_all_present": [f"referee/{name} is missing" for name in missing],
         "screenshots_hashes_match_transcript": [f"referee/{name} is not the picture that was recorded" for name in mismatched],
         "no_unreferenced_screenshots": [f"referee/player_transcript.jsonl does not mention {len(unreferenced)} of the saved screenshots, "
