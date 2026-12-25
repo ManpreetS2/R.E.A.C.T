@@ -244,6 +244,10 @@ class Session:
 
     def _screenshot(self, *, frames_advanced: int, episode_ended: bool) -> dict[str, Any]:
         png = self.referee.screenshot()
+        # An error in the game's own code leaves a frozen or wrong game. Every reply passes here before anything about it is
+        # recorded, so such an episode never gets an outcome. A normal game causes no error, so none is left out.
+        if self.referee.page_errors:
+            raise referee_mod.RefereeError(f"the game's own code failed: {self.referee.page_errors[0]}")
         self.seq += 1
         (self.out / "screenshots" / f"{self.seq:06d}.png").write_bytes(png)
         image = contract.image_payload(png, referee_mod.VIEWPORT["width"], referee_mod.VIEWPORT["height"])

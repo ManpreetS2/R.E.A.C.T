@@ -246,6 +246,11 @@ green on the commit with the live flag:
 > Windows and macOS; the commit changes only that one line; every failing test is listed in `scripts/live_flag_failures.json`; a reviewer has
 > approved that exact commit; and its branch is never merged.
 
+A second, separate decision is also needed before any live run. It may go in the same PR; accepting one does not accept the other:
+
+> On YYYY-MM-DD, I accept rule 18 (stop calling the AI when the game itself breaks) in `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` at commit
+> `<merged main commit>`. Nothing else changes; this authorizes no run or spending.
+
 **2. Get a clean copy** (PowerShell; stay in this window for all steps). Check on GitHub that the newest `main` commit has three green checks.
 
 ```powershell

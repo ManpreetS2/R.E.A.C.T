@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from rewardbench.blindplay import contract, host as host_mod, referee as referee_mod, results, session as session_mod
+from rewardbench.blindplay import baselines, contract, host as host_mod, referee as referee_mod, results, session as session_mod
 
 
 def _load(name: str):
@@ -53,7 +53,7 @@ def _kill_browser(referee):
     referee._browser.close()
 
 
-def _play(tmp_path, broker, *, at=None, breaks=None, frames=60, episodes=3, budget=8000, max_model_calls=20):
+def _play(tmp_path, broker, *, at=None, breaks=None, frames=60, episodes=3, budget=8000, max_model_calls=20, keys=()):
     session = session_mod.Session(tmp_path / "referee-out", player_label="pytest (NOT AI)", player_is_ai=False, keyset="keyset.v2",
                                   max_episodes=episodes, episode_frame_budget=budget)
     game = RealGame(session, at=at, breaks=breaks)
@@ -61,7 +61,7 @@ def _play(tmp_path, broker, *, at=None, breaks=None, frames=60, episodes=3, budg
     with session:
         host, gateway, provider, _, _ = broker([], game=game, max_episodes=episodes, episode_frame_budget=budget,
                                                max_model_calls=max_model_calls)
-        provider.default = lambda wire: {"tool_calls": [G.act(f"c{next(numbers)}", [], frames)]}
+        provider.default = lambda wire: {"tool_calls": [G.act(f"c{next(numbers)}", keys, frames)]}
         game.model_calls = lambda: len(provider.requests)
         code, _ = G.relay(host)
     assert code == 0
@@ -117,6 +117,88 @@ def test_no_gateway_of_any_kind_is_called_after_the_failure(tmp_path, monkeypatc
     host._referee_call = lambda request: json.dumps(contract.error("environment failure; the session has ended")).encode() + b"\n"
     host._handle_line(b'{"tool":"observe"}', False)
     assert host._handle_line(ask, False)[1] == "rejected" and len(called) == 1
+
+
+# ---------------------------------------------------------------- errors in the game's own code
+def _broken_update(referee):
+    referee.page.evaluate("() => { lander.update = () => { throw new Error('update broke'); }; }")
+
+
+def _one_error(referee):
+    referee.page.evaluate("() => { requestAnimationFrame(() => { throw new Error('update broke'); }); }")
+
+
+def _broken_key_handler(referee):
+    """Reported by the browser itself, not by the referee's clock."""
+    referee.page.evaluate("() => { window.addEventListener('keydown', () => { throw new Error('update broke'); }); }")
+
+
+@needs_browser
+@pytest.mark.parametrize("breaks", [_broken_update, _one_error, _broken_key_handler])
+@pytest.mark.parametrize("budget", [8000, 240])   # 240: the frozen lander would also use up the episode's frames
+def test_an_error_in_the_games_own_code_ends_the_session_and_is_never_a_timeout(tmp_path, broker, breaks, budget):
+    gateway, provider, game, manifest, log, receipts = _play(tmp_path, broker, at=5, breaks=breaks, budget=budget, keys=["ArrowUp"])
+    assert game.calls_before == 3 and len(provider.requests) == 3
+    assert gateway.stop_reason == "game_failure" and "update broke" in manifest["environment_failure"]
+    assert receipts == [] and manifest["episode_outcomes"] == [] and not any("terminal" in r for r in log)
+    assert (log[-1]["event"], log[-1]["episode"]) == ("environment_failure", 1)
+    assert len(list((tmp_path / "referee-out" / "screenshots").iterdir())) == manifest["counts"]["observations"]
+
+
+@needs_browser
+def test_an_error_on_the_last_frame_of_an_episode_is_never_a_timeout(tmp_path, broker):
+    _, provider, game, _, log, receipts = _play(tmp_path, broker, at=5, breaks=_broken_update, budget=180)
+    assert receipts == [] and log[-1]["event"] == "environment_failure" and len(provider.requests) == game.calls_before
+
+
+@needs_browser
+def test_the_frozen_baselines_never_cause_an_error_in_the_game(tmp_path):
+    """The same inputs as the 14 baseline runs (the 1,000-request runs are the start of the 20,000-request ones). Not a study:
+    nothing is kept. The scripts ignore the screen, so one picture stands in for all."""
+    runtime = G.load_runtime()
+    runtime.report = lambda **fields: None
+
+    class OnePicture(referee_mod.Referee):
+        picture = None
+
+        def screenshot(self):
+            self.picture = self.picture or super().screenshot()
+            return self.picture
+
+    for number, run in enumerate(baselines.official_plan("keyset.v2", conditions=["diagnostic-20000"])):
+        with session_mod.Session(tmp_path / str(number), player_label="pytest (NOT AI)", player_is_ai=False, keyset="keyset.v2",
+                                 max_episodes=10, max_requests=20000, ref=OnePicture()) as session:
+            class Pipe(runtime.Host):
+                def __init__(self):
+                    pass
+
+                def raw(self, line):
+                    return session.handle(json.loads(line))
+
+            runtime.run_scripted(Pipe(), run["script"], run["script_seed"])
+            assert session.referee.page_errors == [] and session.failure is None and len(session.episodes) == 10, run["subdir"]
+
+
+_SET_DOWN = """(speed) => {
+  const pad = landscape.lines.find((l) => l.landable && l.multiplier && l.p2.x - l.p1.x > lander.right - lander.left + 2);
+  lander.pos.x = (pad.p1.x + pad.p2.x) / 2; lander.pos.y = pad.p1.y - 5;
+  lander.vel.x = 0; lander.vel.y = speed; lander.setRotation(0); lander.rotation = 0;
+}"""
+
+
+@needs_browser
+@pytest.mark.parametrize("prepare,argument,outcome", [
+    (_SET_DOWN, 0.02, "landed_perfect"), (_SET_DOWN, 0.1, "landed_hard"),
+    ("(fuel) => { lander.fuel = fuel; }", 200, "crashed_out_of_fuel_game_over"),   # with the low-fuel message and sound
+])
+def test_the_endings_the_baselines_never_reach_cause_no_error_either(tmp_path, prepare, argument, outcome):
+    with session_mod.Session(tmp_path / "s", player_label="pytest (NOT AI)", player_is_ai=False, keyset="keyset.v2", max_episodes=1) as session:
+        session.handle({"tool": "observe"})
+        session.referee.page.evaluate(prepare, argument)
+        while not session.session_over:
+            session.handle({"tool": "act", "keys": [], "frames": 120})
+        assert [e["outcome"] for e in session.episodes] == [outcome]
+        assert session.referee.page_errors == [] and session.failure is None
 
 
 # ---------------------------------------------------------------- what is not such a failure

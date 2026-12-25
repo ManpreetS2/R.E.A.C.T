@@ -284,14 +284,17 @@ demonstration (`offline_demo`) is a pipeline check, not a baseline.
     and verified by `test_the_referees_request_budget_error_ends_the_session_with_no_further_model_call` (`tests/blindplay/test_audit_017_live.py`), which asserts that no further model call is made.
     The match is on the referee's message text (a shared constant in `contract.py` would be sturdier; not changed).
 18. the game itself breaks: the session ends at once, with stop reason `game_failure`, and no further model call is made.
-    **Exact condition:** the referee reports an environment failure, which it does when any step of running the game (loading it, pressing keys, advancing or reading it)
-    raises an error, or when 3 attempts in a row to take the same screenshot fail (1 second apart; the game is paused, so a repeated screenshot shows the same frame).
+    **Exact condition:** the referee reports an environment failure. It does so while answering a game request when any of these happens:
+    (a) a step of running the game (loading it, pressing keys, advancing it, reading it, or recording the result) raises an error, for example because the browser is gone;
+    (b) the game's own code raises an error at any point of the session, even if the game seems to carry on (the game may be frozen, and the episode would otherwise end as a false timeout).
+    No error is exempt: the inputs of the 14 baseline runs, landings and running out of fuel cause none;
+    (c) 3 attempts in a row to take the same screenshot fail (1 second apart; the game is paused, so a repeated screenshot shows the same frame).
     A slow screenshot, or one that works on the second or third attempt, does not count; each failed attempt is recorded in `session.json`.
     **A crash of the lander inside the game is an ordinary episode outcome (§13). It never triggers this rule**, and the next episode begins as usual.
-    The episode being played is recorded as an environment failure in the referee's log. It has no outcome, is never counted as a model failure, a crash or a landing, and is not a
-    finished episode (§9); this also holds if the browser breaks before the episode's final screenshot is taken. The report gives the reason and the number of model calls made.
-    **Added after the acceptance of 2026-11-05:** the owner accepted this one rule in the PM chat on 2026-12-24 (Pacific time), as relayed by the project's coordinating assistant.
-    That covers no other change. The dated `PROJECT.md` entry accepting this text at its new commit is still to be written by the owner.
+    The episode being played is recorded as an environment failure in the referee's log. It has no outcome, is never counted as a model failure, a timeout, a crash or a landing, and is not a
+    finished episode (§9); this also holds if the game breaks before the episode's final screenshot is taken. The report gives the reason and the number of model calls made.
+    **Dated note:** on 2026-12-24 (Pacific time) the owner accepted the principle in the PM chat: stop calling the AI when the game itself crashes (relayed by the project's
+    coordinating assistant). The exact condition above takes effect with the owner's dated `PROJECT.md` entry, which must be merged before any live run. No other rule is changed.
     **Engineering status:** implemented in `model_gateway.py`, `host.py`, `session.py` and `referee.py`; tested offline in `tests/blindplay/test_environment_failure.py`.
 
 **Do not end the session:** an unexpected stop reason or a reply cut at 2,048 tokens (those calls are not executed); extra calls beyond 8;
