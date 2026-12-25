@@ -68,9 +68,20 @@ def _hand_built(root: Path, *, episodes=(1, 2), planned=2, is_ai=False, stop="se
         "player": {"is_ai": is_ai, "label": "pytest"}, "software": {"browser": "none"}}), encoding="utf-8")
     (ref / "episodes.jsonl").write_text("".join(json.dumps({"episode": n, "outcome": "crashed", "utc": f"t{i}", "end_screenshot_sha256": "0" * 64}) + "\n"
                                                 for i, n in enumerate(episodes)), encoding="utf-8")
-    for path in (root / "host_transcript.jsonl", ref / "player_transcript.jsonl", ref / "referee.jsonl"):
+    for path in (root / "host_transcript.jsonl", ref / "player_transcript.jsonl"):
         path.write_text("", encoding="utf-8")
+    _log(root, [r for n in episodes for r in _played(n, 900, "crashed")])
     return root
+
+
+def _played(episode: int, frames: int, outcome: str | None = None) -> list[dict]:
+    """What the referee logs for one episode; without an outcome it was cut off in the middle."""
+    act = {"event": "act", "episode": episode, "episode_frame_after": frames}
+    return [{"event": "reset", "episode": episode}, {**act, "terminal": {"outcome": outcome, "message": "m"}} if outcome else act]
+
+
+def _log(root: Path, records: list[dict]) -> None:
+    (root / "referee" / "referee.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
 
 
 def test_a_study_that_finished_all_its_episodes_is_complete(tmp_path):
@@ -150,16 +161,60 @@ def test_a_lost_gateway_transcript_is_neither_complete_nor_ok(tmp_path, damage, 
 
 def test_an_episode_cut_off_in_the_middle_is_reported(tmp_path):
     root = _hand_built(tmp_path / "s", episodes=(1,), stop="model_call_limit")
-    log = root / "referee" / "referee.jsonl"
-    log.write_text("".join(json.dumps(r) + "\n" for r in (
-        {"event": "reset", "episode": 1}, {"event": "act", "episode": 1, "episode_frame_after": 900},
-        {"event": "reset", "episode": 2}, {"event": "act", "episode": 2, "episode_frame_after": 240})), encoding="utf-8")
+    _log(root, _played(1, 900, "crashed") + _played(2, 240))
     s = results.summarize(root)
     assert s["completeness"]["unfinished_episode"] == {"episode": 2, "frames_played": 240}
     assert "episode 2 was started but not finished: 240 frames played, no outcome" in results.render_text(s)
     assert [r["episode"] for r in s["episodes"]] == [1], "an unfinished episode never gets an outcome"
-    log.write_text("".join(log.read_text(encoding="utf-8").splitlines(keepends=True)[:2]), encoding="utf-8")
+    _log(root, _played(1, 900, "crashed"))
     assert results.summarize(root)["completeness"]["unfinished_episode"] is None
+
+
+@pytest.mark.parametrize("outcome", ["landed_perfect", "crashed", "frame_budget_exhausted"])
+@pytest.mark.parametrize("kept,lost", [((1,), 2), ((2,), 1), ((), 1)])
+@pytest.mark.parametrize("limit_reached", [False, True])
+def test_a_lost_receipt_does_not_hide_the_outcome_the_referee_recorded(tmp_path, outcome, kept, lost, limit_reached):
+    root = _hand_built(tmp_path / "s", episodes=kept)
+    if limit_reached:
+        path = root / "referee" / "session.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "counts": {"requests": 1000}}), encoding="utf-8")
+    _log(root, [r for n in sorted((*kept, lost)) for r in _played(n, 700 if n == lost else 900, outcome if n == lost else "crashed")])
+    s = results.summarize(root)
+    c = s["completeness"]
+    assert c["episodes_without_receipt"] == [{"episode": lost, "outcome": outcome, "frames": 700}]
+    assert c["unfinished_episode"] is None and "not finished:" not in results.render_text(s)
+    assert f"episode {lost}: the referee log records {outcome} after 700 frames, but its receipt is missing" in results.render_text(s)
+    assert c["incomplete"] and not s["integrity"]["ok"]
+    assert [r["episode"] for r in s["episodes"]] == list(kept) and sum(s["outcome_counts"].values()) == len(kept), "never counted twice"
+    if limit_reached:
+        assert str(c["censoring"]["partial_episode"]).startswith("none")
+
+
+def test_an_episode_with_a_receipt_is_not_reported_as_missing_one(tmp_path):
+    c = results.summarize(_hand_built(tmp_path / "s"))["completeness"]
+    assert c["episodes_without_receipt"] == [] and c["flag"] == "complete"
+
+
+@pytest.mark.parametrize("cut", ["mid-line", "between lines", "emptied", "deleted"])
+def test_a_cut_off_referee_log_is_never_complete(tmp_path, cut):
+    root = _hand_built(tmp_path / "s")
+    path = root / "referee" / "referee.jsonl"
+    text = path.read_text(encoding="utf-8")
+    if cut == "deleted":
+        path.unlink()
+    else:
+        path.write_text({"mid-line": text[:-9], "between lines": "".join(text.splitlines(keepends=True)[:-1]), "emptied": ""}[cut], encoding="utf-8")
+    s = results.summarize(root)
+    assert s["completeness"]["flag"] == "INCOMPLETE" and any("referee.jsonl is" in r for r in s["completeness"]["reasons"])
+    assert not s["integrity"]["ok"] and len(s["episodes"]) == 2
+
+
+@pytest.mark.parametrize("name", ["host_transcript.jsonl", "referee/player_transcript.jsonl"])
+def test_any_cut_off_transcript_is_never_complete(tmp_path, name):
+    root = _hand_built(tmp_path / "s")
+    (root / name).write_text('{"index": 1, "resp', encoding="utf-8")
+    c = results.summarize(root)["completeness"]
+    assert c["incomplete"] and any(name.split("/")[-1] in r for r in c["reasons"])
 
 
 def test_a_crashed_game_is_named_as_the_reason(tmp_path):

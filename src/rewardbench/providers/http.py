@@ -72,11 +72,26 @@ def _is_loopback(url: str) -> bool:
         return host.rstrip(".").lower() == "localhost"
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib would repeat the request, headers and all, at whatever address the answer names."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        fp.close()
+        raise TransportError(
+            f"the provider answered with a redirect (HTTP {code}); refused, because following it would send the API key to another address",
+            retryable=False,
+        )
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
 def _open(request: urllib.request.Request, timeout: float):
-    """A server on this computer is always reached directly: a proxy would see the whole request, key included."""
+    """Never follows a redirect. A server on this computer is always reached directly: a proxy would see the whole request,
+    key included."""
+    handlers: list[urllib.request.BaseHandler] = [_RefuseRedirects()]
     if _is_loopback(request.full_url):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout)
-    return urllib.request.urlopen(request, timeout=timeout)
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
 
 
 class UrllibTransport:

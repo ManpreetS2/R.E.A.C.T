@@ -202,7 +202,7 @@ def test_mock_is_offline_and_keeps_reward_history(monkeypatch):
     def explode(*_args, **_kwargs):
         raise AssertionError("mock adapter opened a socket")
 
-    monkeypatch.setattr(urllib.request, "urlopen", explode)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", explode)
     client = build_model_client(
         "mock",
         "offline-model",
@@ -406,12 +406,12 @@ def test_urllib_transport_reads_http_errors_without_a_socket(monkeypatch):
         def __exit__(self, *_args):
             return False
 
-    def fake_urlopen(request, timeout):
+    def fake_open(_opener, request, timeout):
         assert timeout == 3
         assert request.get_header("Authorization") == "Bearer local"
         return FakeResponse()
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", fake_open)
     response = UrllibTransport().send(
         HttpRequest("POST", "https://example.invalid/v1", {"Authorization": "Bearer local"}, b"{}", 3)
     )
@@ -422,18 +422,26 @@ def test_urllib_transport_reads_http_errors_without_a_socket(monkeypatch):
 class _LocalServer:
     """A loopback HTTP server that remembers what reached it."""
 
+    def __init__(self, redirect=None):
+        self.redirect = redirect
+
     def __enter__(self):
         import http.server
         import threading
-        hits = self.hits = []
+        hits, redirect = [], self.redirect
+        self.hits = hits
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 hits.append(self.path)
-                self.send_response(200)
+                self.send_response(redirect[0] if redirect else 200)
+                if redirect:
+                    self.send_header("Location", redirect[1]())
                 self.end_headers()
                 self.wfile.write(b"{}")
+
+            do_GET = do_POST
 
             def log_message(self, *_args):
                 pass
@@ -453,13 +461,30 @@ def test_a_loopback_request_never_goes_through_a_proxy(monkeypatch, host, proxie
     """A proxy would see the whole request, key included. Remote providers still use the machine's proxy settings."""
     for name in ("no_proxy", "NO_PROXY", "HTTP_PROXY", "REQUEST_METHOD"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(urllib.request, "_opener", None)   # urllib remembers the first proxy settings it saw
     from rewardbench.providers.http import HttpRequest, UrllibTransport
 
     with _LocalServer() as proxy, _LocalServer() as local:
         monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{proxy.port}")
         UrllibTransport().send(HttpRequest("POST", f"http://{host}:{local.port}/v1", {"Authorization": "Bearer fake"}, b"{}", 5))
         assert (len(proxy.hits), len(local.hits)) == ((1, 0) if proxied else (0, 1))
+
+
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("through_proxy", [False, True])
+def test_a_redirect_is_refused_and_never_receives_the_key(monkeypatch, code, through_proxy):
+    from rewardbench.providers.http import HttpRequest, TransportError, UrllibTransport
+
+    for name in ("no_proxy", "NO_PROXY", "HTTP_PROXY", "http_proxy", "REQUEST_METHOD"):
+        monkeypatch.delenv(name, raising=False)
+    with _LocalServer() as other, _LocalServer(redirect=(code, lambda: f"http://127.0.0.1:{other.port}/elsewhere")) as first:
+        host = "127.0.0.1"
+        if through_proxy:   # the way a remote provider is reached; the "proxy" answers with the redirect itself
+            monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{first.port}")
+            host = "provider.invalid"
+        with pytest.raises(TransportError, match="redirect.*API key") as refused:
+            UrllibTransport().send(HttpRequest("POST", f"http://{host}:{first.port}/v1", {"Authorization": "Bearer fake"}, b"{}", 5))
+        assert refused.value.retryable is False and str(code) in str(refused.value) and "fake" not in str(refused.value)
+        assert len(first.hits) == 1 and other.hits == []
 
 
 @pytest.mark.parametrize("provider,model_id,payload", [

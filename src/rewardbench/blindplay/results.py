@@ -147,7 +147,7 @@ def _censoring(rsess: dict[str, Any] | None, ptrans: list[dict[str, Any]] | None
     elif finished < planned:
         out["flag"] = CENSORED
         last_ep = max((r.get("episode", 0) for r in referee_log or [] if isinstance(r.get("episode"), int)), default=0)
-        if last_ep > finished:
+        if last_ep > finished and last_ep not in _ended(referee_log):
             frames = [r.get("episode_frame_after", 0) for r in referee_log or []
                       if r.get("event") == "act" and r.get("episode") == last_ep]
             out["partial_episode"] = {"episode": last_ep, "frames_played": max(frames, default=0), "recorded_as_finished": False}
@@ -158,11 +158,21 @@ def _censoring(rsess: dict[str, Any] | None, ptrans: list[dict[str, Any]] | None
     return out
 
 
+def _ended(referee_log: list[dict[str, Any]] | None) -> dict[int, dict[str, Any]]:
+    """The episodes whose end the referee's log records, by number. The log is written just before the receipt."""
+    out: dict[int, dict[str, Any]] = {}
+    for r in referee_log or []:
+        outcome = _get(r, "terminal", "outcome")
+        if isinstance(r.get("episode"), int) and outcome != UNAVAILABLE:
+            out[r["episode"]] = {"episode": r["episode"], "outcome": outcome, "frames": r.get("episode_frame_after", UNAVAILABLE)}
+    return out
+
+
 def _unfinished(referee_log: list[dict[str, Any]] | None, rows: list[dict[str, Any]]) -> dict[str, int] | None:
     """The episode that was being played when the session ended, if any. It has no outcome and is not in the table."""
     started = [r for r in referee_log or [] if isinstance(r.get("episode"), int)]
     last = max((r["episode"] for r in started), default=0)
-    if last <= max((r["episode"] for r in rows if isinstance(r["episode"], int)), default=0):
+    if last <= max((r["episode"] for r in rows if isinstance(r["episode"], int)), default=0) or last in _ended(referee_log):
         return None
     return {"episode": last, "frames_played": max((r.get("episode_frame_after", 0) for r in started if r["episode"] == last), default=0)}
 
@@ -249,8 +259,27 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     stop_reason = _get(host, "gateway_session", "stop_reason")
     if stop_reason not in (UNAVAILABLE, "session_over"):   # session_over is the normal end; the checks above catch a short study
         why.append(f"gateway stop reason: {stop_reason}")
-    referee_log = _read_jsonl(ref / "referee.jsonl")[0]
-    censoring = _censoring(rsess, _read_jsonl(ref / "player_transcript.jsonl")[0], referee_log, planned, len(rows))
+    ptrans, pt_err = _read_jsonl(ref / "player_transcript.jsonl")
+    htrans, ht_err = _read_jsonl(root / "host_transcript.jsonl")
+    referee_log, rj_err = _read_jsonl(ref / "referee.jsonl")
+    for name, records, errors in (("referee/player_transcript.jsonl", ptrans, pt_err), ("host_transcript.jsonl", htrans, ht_err),
+                                  ("referee/referee.jsonl", referee_log, rj_err), ("referee/episodes.jsonl", episodes, ep_errors)):
+        if records is None and name != "referee/episodes.jsonl":   # reported above
+            why.append(f"{name} is missing")
+        elif errors:
+            why.append(f"{name} is cut off or damaged ({errors} unreadable line{'s' if errors > 1 else ''})")
+    ended = _ended(referee_log)
+    receipts = {r["episode"] for r in rows if isinstance(r["episode"], int)}
+    no_ending = sorted(receipts - set(ended))
+    if no_ending and referee_log is not None:
+        why.append(f"referee/referee.jsonl is cut off or incomplete: no ending for episode {', '.join(map(str, no_ending))}")
+        problems.append(why[-1])
+    without_receipt = [ended[n] for n in sorted(set(ended) - receipts)]
+    for e in without_receipt:
+        why.append(f"episode {e['episode']}: the referee log records {e['outcome']} after {e['frames']} frames, but its receipt is missing "
+                   "from episodes.jsonl; it is not in the table or the counts")
+        problems.append(f"episode {e['episode']} has no receipt in episodes.jsonl")
+    censoring = _censoring(rsess, ptrans, referee_log, planned, len(rows))
     unfinished = _unfinished(referee_log, rows)
     if unfinished:
         why.append(f"episode {unfinished['episode']} was started but not finished: {unfinished['frames_played']} frames played, no outcome")
@@ -262,15 +291,12 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     if chain != UNAVAILABLE and chain.get("valid") is not True:
         why.append(f"gateway transcript is not usable: {chain.get('note') or chain}")
     completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows),
-                    "unfinished_episode": unfinished, "host_status": host_status,
+                    "episodes_without_receipt": without_receipt, "unfinished_episode": unfinished, "host_status": host_status,
                     "referee_status": ref_status, "player_exit_code": exit_code,
                     "watchdog_fired": _get(host, "watchdog_fired"), "stop_reason": stop_reason,
                     "incomplete": bool(why), "flag": "INCOMPLETE" if why else "complete", "reasons": why}
 
     # ---- integrity
-    ptrans, pt_err = _read_jsonl(ref / "player_transcript.jsonl")
-    htrans, ht_err = _read_jsonl(root / "host_transcript.jsonl")
-    _, rj_err = _read_jsonl(ref / "referee.jsonl")
     shots_expected: dict[str, str] = {}
     transcript_hashes: list[str] = []
     for entry in ptrans or []:
