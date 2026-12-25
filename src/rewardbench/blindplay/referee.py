@@ -16,6 +16,7 @@ Nothing it reads is returned to a player; ``session.Session`` builds player mess
 from __future__ import annotations
 
 import hashlib
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ VIEWPORT = {"width": 1280, "height": 720}
 PRE_START_TICKS = 2       # title/attract frames rendered before the referee starts the game
 START_TICKS = 4           # playing frames before the first screenshot: upstream refreshes its HUD only when
                           # counter % 4 == 0, so fewer would show the stale "FUEL 0000 / ALT 000" text
+SCREENSHOT_ATTEMPTS = 3   # a slow or failed picture is taken again; the game is paused, so it is the same picture
+SCREENSHOT_RETRY_SECONDS = 1.0
 SETTLE_TICKS = 60         # frames shown after a terminal event (no input) so the outcome is visible
 BROWSER_ARGS = ["--mute-audio", "--disable-gpu", "--force-color-profile=srgb", "--font-render-hinting=none",
                 "--disable-lcd-text", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
@@ -116,6 +119,7 @@ class Referee:
     files: dict[str, bytes] = field(default_factory=upstream.load_upstream)
     requests: list[dict[str, str]] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
+    screenshot_failures: list[str] = field(default_factory=list)   # every failed attempt, also when a later one worked
 
     def __post_init__(self) -> None:
         if not isinstance(self.seed, int) or not 0 <= self.seed < 2**32:
@@ -226,4 +230,12 @@ class Referee:
                                   "return m && m.style.visibility !== 'hidden' && m.style.display !== 'none' ? m.innerText : ''; }")
 
     def screenshot(self) -> bytes:
-        return self.page.screenshot(type="png", full_page=False, animations="allow", caret="initial")
+        for attempt in range(1, SCREENSHOT_ATTEMPTS + 1):
+            try:
+                return self.page.screenshot(type="png", full_page=False, animations="allow", caret="initial")
+            except Exception as exc:  # noqa: BLE001 - recorded; the last one is raised
+                self.screenshot_failures.append(f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:300]}")
+                if attempt == SCREENSHOT_ATTEMPTS:
+                    raise
+                time.sleep(SCREENSHOT_RETRY_SECONDS)
+        raise AssertionError("unreachable")
