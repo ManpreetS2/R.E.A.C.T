@@ -18,7 +18,7 @@ dev = [
 analysis = [
     "numpy>=1.26",
     "scipy>=1.11",
-    "matplotlib>=3.8",
+    "matplotlib>=3.11.2",
 ]
 environments = [
     "gymnasium[box2d]>=1.4.0",
