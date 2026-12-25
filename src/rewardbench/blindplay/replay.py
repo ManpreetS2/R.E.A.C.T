@@ -34,6 +34,17 @@ def _strip(record: Any) -> Any:
     return record
 
 
+def apply_time_limit(s: session_mod.Session, entry: dict[str, Any], manifest: dict[str, Any]) -> None:
+    """A replay runs faster than the recording, so the session's wall-clock limit cannot run out by itself. End the replayed
+    session where the recorded one ended, but only if the recorded times show that the limit really had passed."""
+    limit = manifest["budgets"].get("max_wall_seconds")
+    if limit is None or entry["response"].get("error") != "session is over":
+        return
+    passed = datetime.fromisoformat(entry["received_utc"]) - datetime.fromisoformat(manifest["started_utc"])
+    if passed.total_seconds() >= limit - 1:   # the two clocks may differ by a moment
+        s.session_over = True
+
+
 def replay(original: Path, *, label: str | None = None) -> dict[str, Any]:
     original = Path(original)
     manifest = json.loads((original / "session.json").read_text(encoding="utf-8"))
@@ -47,6 +58,7 @@ def replay(original: Path, *, label: str | None = None) -> dict[str, Any]:
                              player_label=label or f"replay of {original.name} (referee verification, not a player)",
                              player_is_ai=False, keyset=manifest["player_contract"]["keyset"]) as s:
         for entry in transcript:
+            apply_time_limit(s, entry, manifest)
             if "raw_line_base64" in entry:   # arrived over serve: re-decode the exact bytes the same way
                 raw = base64.b64decode(entry["raw_line_base64"])
                 request, rejection = serve.decode_line(raw)

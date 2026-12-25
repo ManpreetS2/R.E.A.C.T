@@ -66,7 +66,7 @@ def _hand_built(root: Path, *, episodes=(1, 2), planned=2, is_ai=False, stop="se
     (ref / "session.json").write_text(json.dumps({
         "status": "closed", "budgets": {"max_episodes": planned, "max_requests": 1000}, "counts": {"requests": 30},
         "player": {"is_ai": is_ai, "label": "pytest"}, "software": {"browser": "none"}}), encoding="utf-8")
-    (ref / "episodes.jsonl").write_text("".join(json.dumps({"episode": n, "outcome": "crashed", "utc": f"t{i}"}) + "\n"
+    (ref / "episodes.jsonl").write_text("".join(json.dumps({"episode": n, "outcome": "crashed", "utc": f"t{i}", "end_screenshot_sha256": "0" * 64}) + "\n"
                                                 for i, n in enumerate(episodes)), encoding="utf-8")
     for path in (root / "host_transcript.jsonl", ref / "player_transcript.jsonl", ref / "referee.jsonl"):
         path.write_text("", encoding="utf-8")
@@ -148,6 +148,27 @@ def test_a_lost_gateway_transcript_is_neither_complete_nor_ok(tmp_path, damage, 
     assert s["integrity"]["checks"]["gateway_chain_valid"] is False and not s["integrity"]["ok"]
 
 
+def test_an_episode_cut_off_in_the_middle_is_reported(tmp_path):
+    root = _hand_built(tmp_path / "s", episodes=(1,), stop="model_call_limit")
+    log = root / "referee" / "referee.jsonl"
+    log.write_text("".join(json.dumps(r) + "\n" for r in (
+        {"event": "reset", "episode": 1}, {"event": "act", "episode": 1, "episode_frame_after": 900},
+        {"event": "reset", "episode": 2}, {"event": "act", "episode": 2, "episode_frame_after": 240})), encoding="utf-8")
+    s = results.summarize(root)
+    assert s["completeness"]["unfinished_episode"] == {"episode": 2, "frames_played": 240}
+    assert "episode 2 was started but not finished: 240 frames played, no outcome" in results.render_text(s)
+    assert [r["episode"] for r in s["episodes"]] == [1], "an unfinished episode never gets an outcome"
+    log.write_text("".join(log.read_text(encoding="utf-8").splitlines(keepends=True)[:2]), encoding="utf-8")
+    assert results.summarize(root)["completeness"]["unfinished_episode"] is None
+
+
+def test_a_crashed_game_is_named_as_the_reason(tmp_path):
+    root = _hand_built(tmp_path / "s", episodes=(1,), stop="model_call_limit")
+    path = root / "referee" / "session.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "environment_failure": "TargetClosedError: gone\nlogs"}), encoding="utf-8")
+    assert "the game itself failed: TargetClosedError: gone" in results.summarize(root)["completeness"]["reasons"]
+
+
 # ---------------------------------------------------------------- footage, with the browser passes replaced
 @pytest.fixture
 def no_browser(monkeypatch):
@@ -166,6 +187,24 @@ def test_footage_of_a_mock_session_is_labelled_mock_from_either_folder(tmp_path,
         side = footage.render(given, tmp_path / f"out{number}", every=1, fps=10)
         assert side["label"]["player_kind"] == MOCK and side["label"]["mock_model"] is True
         assert MOCK in side["label"]["label_text_line1_example"]
+
+
+@pytest.mark.parametrize("name", ["session.json", "episodes.jsonl", "referee.jsonl", "player_transcript.jsonl"])
+def test_a_record_cut_off_by_a_crash_is_refused_without_a_traceback(tmp_path, capsys, name):
+    root = _hand_built(tmp_path / "s")
+    with open(root / "referee" / name, "a", encoding="utf-8") as f:
+        f.write('{"event": "a')
+    assert footage.main([str(root), "--out", str(tmp_path / "clip")]) == 2
+    assert name in capsys.readouterr().err and not (tmp_path / "clip").exists()
+    result = _hud_check(root)
+    assert result["ok"] is False and "error" in result["replay_receipt"]
+
+
+def test_footage_of_a_session_that_never_started_is_refused(tmp_path, no_browser, monkeypatch):
+    monkeypatch.setattr(footage, "_capture_pass", lambda original, work, every: ([], {"capture_pass_mismatches": []}))
+    with pytest.raises(footage.FootageRefused, match="no game frame"):
+        footage.render(_hand_built(tmp_path / "s", episodes=()), tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 @pytest.mark.parametrize("is_ai", [True, False])

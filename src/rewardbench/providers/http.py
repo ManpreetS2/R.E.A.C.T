@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Mapping, Protocol
@@ -62,6 +64,21 @@ class HttpCallError(Exception):
         self.retry_after_s = retry_after_s
 
 
+def _is_loopback(url: str) -> bool:
+    host = urllib.parse.urlsplit(url).hostname or ""
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.rstrip(".").lower() == "localhost"
+
+
+def _open(request: urllib.request.Request, timeout: float):
+    """A server on this computer is always reached directly: a proxy would see the whole request, key included."""
+    if _is_loopback(request.full_url):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
 class UrllibTransport:
     """Stdlib client used only when a live adapter is actually called."""
 
@@ -74,7 +91,7 @@ class UrllibTransport:
         )
         started = time.perf_counter()
         try:
-            with urllib.request.urlopen(outbound, timeout=request.timeout_s) as response:
+            with _open(outbound, timeout=request.timeout_s) as response:
                 body = response.read()
                 status = int(response.status)
                 headers = {key: value for key, value in response.headers.items()}

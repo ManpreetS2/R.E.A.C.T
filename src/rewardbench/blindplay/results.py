@@ -158,6 +158,15 @@ def _censoring(rsess: dict[str, Any] | None, ptrans: list[dict[str, Any]] | None
     return out
 
 
+def _unfinished(referee_log: list[dict[str, Any]] | None, rows: list[dict[str, Any]]) -> dict[str, int] | None:
+    """The episode that was being played when the session ended, if any. It has no outcome and is not in the table."""
+    started = [r for r in referee_log or [] if isinstance(r.get("episode"), int)]
+    last = max((r["episode"] for r in started), default=0)
+    if last <= max((r["episode"] for r in rows if isinstance(r["episode"], int)), default=0):
+        return None
+    return {"episode": last, "frames_played": max((r.get("episode_frame_after", 0) for r in started if r["episode"] == last), default=0)}
+
+
 def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     root = Path(session_dir)
     ref = root / "referee"
@@ -231,14 +240,20 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         why.append(f"player exit code {exit_code!r}")
     if _get(host, "watchdog_fired") is not False:
         why.append(f"watchdog_fired={_get(host, 'watchdog_fired')!r}")
+    game_failure = _get(rsess, "environment_failure")
+    if game_failure != UNAVAILABLE:   # the referee still closes normally afterwards, so its status does not show it
+        why.append(f"the game itself failed: {(str(game_failure).splitlines() or [''])[0][:300]}")
     for key in ("failure", "gateway_failure"):
         if _get(host, key) != UNAVAILABLE:
             why.append(f"{key}: {_get(host, key)}")
     stop_reason = _get(host, "gateway_session", "stop_reason")
     if stop_reason not in (UNAVAILABLE, "session_over"):   # session_over is the normal end; the checks above catch a short study
         why.append(f"gateway stop reason: {stop_reason}")
-    censoring = _censoring(rsess, _read_jsonl(ref / "player_transcript.jsonl")[0], _read_jsonl(ref / "referee.jsonl")[0],
-                           planned, len(rows))
+    referee_log = _read_jsonl(ref / "referee.jsonl")[0]
+    censoring = _censoring(rsess, _read_jsonl(ref / "player_transcript.jsonl")[0], referee_log, planned, len(rows))
+    unfinished = _unfinished(referee_log, rows)
+    if unfinished:
+        why.append(f"episode {unfinished['episode']} was started but not finished: {unfinished['frames_played']} frames played, no outcome")
     if censoring["flag"] == CENSORED:
         why.append(f"{CENSORED}: {len(rows)} of {planned} planned episodes finished; limit max_requests={censoring['max_requests']}, "
                    f"requests used {censoring['requests_used']}")
@@ -246,7 +261,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     chain = _gateway_chain(host, gw_records, gw_err, kind)
     if chain != UNAVAILABLE and chain.get("valid") is not True:
         why.append(f"gateway transcript is not usable: {chain.get('note') or chain}")
-    completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows), "host_status": host_status,
+    completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows),
+                    "unfinished_episode": unfinished, "host_status": host_status,
                     "referee_status": ref_status, "player_exit_code": exit_code,
                     "watchdog_fired": _get(host, "watchdog_fired"), "stop_reason": stop_reason,
                     "incomplete": bool(why), "flag": "INCOMPLETE" if why else "complete", "reasons": why}

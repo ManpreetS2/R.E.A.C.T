@@ -419,6 +419,49 @@ def test_urllib_transport_reads_http_errors_without_a_socket(monkeypatch):
     assert response.body == b'{"ok": true}'
 
 
+class _LocalServer:
+    """A loopback HTTP server that remembers what reached it."""
+
+    def __enter__(self):
+        import http.server
+        import threading
+        hits = self.hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *_args):
+                pass
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self._server.server_address[1]
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_args):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.mark.parametrize("host,proxied", [("127.0.0.1", False), ("localhost", False), ("provider.invalid", True)])
+def test_a_loopback_request_never_goes_through_a_proxy(monkeypatch, host, proxied):
+    """A proxy would see the whole request, key included. Remote providers still use the machine's proxy settings."""
+    for name in ("no_proxy", "NO_PROXY", "HTTP_PROXY", "REQUEST_METHOD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(urllib.request, "_opener", None)   # urllib remembers the first proxy settings it saw
+    from rewardbench.providers.http import HttpRequest, UrllibTransport
+
+    with _LocalServer() as proxy, _LocalServer() as local:
+        monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{proxy.port}")
+        UrllibTransport().send(HttpRequest("POST", f"http://{host}:{local.port}/v1", {"Authorization": "Bearer fake"}, b"{}", 5))
+        assert (len(proxy.hits), len(local.hits)) == ((1, 0) if proxied else (0, 1))
+
+
 @pytest.mark.parametrize("provider,model_id,payload", [
     ("openai", "gpt-5.4-mini", None),
     ("google", "gemini-3.1-flash-lite", None),
