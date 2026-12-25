@@ -61,15 +61,26 @@ def _hand_built(root: Path, *, episodes=(1, 2), planned=2, is_ai=False, stop="se
     gw.stop(stop)
     (root / "gateway_transcript.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
     (root / "host_session.json").write_text(json.dumps({
-        "status": "closed", "player_exit_code": 0, "watchdog_fired": False, "player_is_ai": is_ai, "config": {"mode": "model"},
+        "status": "closed", "player_exit_code": 0, "watchdog_fired": False, "player_is_ai": is_ai, "config": {"mode": "model"}, "counts": {"player_lines": 30},
         "gateway_session": {**gw.manifest(), **gateway}}), encoding="utf-8")
     (ref / "session.json").write_text(json.dumps({
         "status": "closed", "budgets": {"max_episodes": planned, "max_requests": 1000}, "counts": {"requests": 30},
         "player": {"is_ai": is_ai, "label": "pytest"}, "software": {"browser": "none"}}), encoding="utf-8")
     (ref / "episodes.jsonl").write_text("".join(json.dumps({"episode": n, "outcome": "crashed", "utc": f"t{i}", "end_screenshot_sha256": "0" * 64}) + "\n"
                                                 for i, n in enumerate(episodes)), encoding="utf-8")
-    for path in (root / "host_transcript.jsonl", ref / "player_transcript.jsonl"):
-        path.write_text("", encoding="utf-8")
+    (ref / "screenshots").mkdir()
+    host_lines, player_lines = [], []
+    for n in range(1, 31):   # the last request, like the first, was answered without a picture
+        host_response, response = {}, {}
+        if 1 < n < 30:
+            name, png = f"screenshots/{n - 1:06d}.png", f"picture {n}".encode()
+            (ref / name).write_bytes(png)
+            digest = hashlib.sha256(png).hexdigest()
+            host_response, response = {"image": {"sha256": digest}}, {"image": {"sha256": digest, "file": name}}
+        host_lines.append(json.dumps({"index": n, "response": host_response}) + "\n")
+        player_lines.append(json.dumps({"request_index": n, "response": response}) + "\n")
+    (root / "host_transcript.jsonl").write_text("".join(host_lines), encoding="utf-8")
+    (ref / "player_transcript.jsonl").write_text("".join(player_lines), encoding="utf-8")
     _log(root, [r for n in episodes for r in _played(n, 900, "crashed")])
     return root
 
@@ -215,6 +226,47 @@ def test_any_cut_off_transcript_is_never_complete(tmp_path, name):
     (root / name).write_text('{"index": 1, "resp', encoding="utf-8")
     c = results.summarize(root)["completeness"]
     assert c["incomplete"] and any(name.split("/")[-1] in r for r in c["reasons"])
+
+
+def _without_counts(root: Path) -> None:
+    for path in (root / "host_session.json", root / "referee" / "session.json"):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        del record["counts"]
+        path.write_text(json.dumps(record), encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["host_transcript.jsonl", "referee/player_transcript.jsonl"])
+@pytest.mark.parametrize("kept_lines,counted", [(29, True), (20, True), (0, True), (20, False), (0, False)])
+def test_a_transcript_cut_at_a_line_end_or_emptied_is_never_complete(tmp_path, name, kept_lines, counted):
+    root = _hand_built(tmp_path / "s")
+    if not counted:
+        _without_counts(root)
+    path = root / name
+    path.write_text("".join(path.read_text(encoding="utf-8").splitlines(keepends=True)[:kept_lines]), encoding="utf-8")
+    s = results.summarize(root)
+    assert s["completeness"]["flag"] == "INCOMPLETE" and any(name in r for r in s["completeness"]["reasons"])
+    assert not s["integrity"]["ok"]
+    if counted:
+        assert f"{name} is cut off or incomplete: {kept_lines} of 30 recorded lines" in s["completeness"]["reasons"]
+
+
+@pytest.mark.parametrize("damage", ["deleted", "changed", "extra"])
+def test_a_damaged_screenshot_is_never_complete(tmp_path, damage):
+    root = _hand_built(tmp_path / "s")
+    name = "screenshots/000099.png" if damage == "extra" else "screenshots/000005.png"
+    path = root / "referee" / name
+    path.unlink() if damage == "deleted" else path.write_bytes(b"other")
+    s = results.summarize(root)
+    assert s["completeness"]["incomplete"] and any(name in r for r in s["completeness"]["reasons"]) and not s["integrity"]["ok"]
+
+
+@pytest.mark.parametrize("counted", [True, False])
+def test_a_whole_run_stays_complete_with_or_without_recorded_counts(tmp_path, counted):
+    root = _hand_built(tmp_path / "s")
+    if not counted:
+        _without_counts(root)
+    s = results.summarize(root)
+    assert s["completeness"]["flag"] == "complete" and s["completeness"]["reasons"] == [] and s["integrity"]["ok"], s["integrity"]
 
 
 def test_a_crashed_game_is_named_as_the_reason(tmp_path):

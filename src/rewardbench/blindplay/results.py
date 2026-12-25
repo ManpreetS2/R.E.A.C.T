@@ -207,6 +207,7 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     header["condition_max_requests_agrees"] = (UNAVAILABLE if UNAVAILABLE in (cm, header["max_requests"])
                                                else cm == header["max_requests"])
 
+    why = list(problems)   # every reason why this is not a complete run
     conflict = header["condition_max_requests_agrees"] is False
     if conflict:
         header["condition_recorded"] = header["condition"]
@@ -231,11 +232,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     planned = _get(rsess, "budgets", "max_episodes")
     host_status, ref_status = _get(host, "status"), _get(rsess, "status")
     exit_code = _get(host, "player_exit_code")
-    why: list[str] = []
     if conflict:
         why.append(f"condition CONFLICT: recorded {header['condition_recorded']!r} (max_requests={cm}) vs session max_requests={header['max_requests']}")
-    if episodes is None:
-        why.append("referee/episodes.jsonl missing")
     if planned == UNAVAILABLE:
         why.append("planned episode count unavailable")
     elif len(rows) < planned:
@@ -262,12 +260,6 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     ptrans, pt_err = _read_jsonl(ref / "player_transcript.jsonl")
     htrans, ht_err = _read_jsonl(root / "host_transcript.jsonl")
     referee_log, rj_err = _read_jsonl(ref / "referee.jsonl")
-    for name, records, errors in (("referee/player_transcript.jsonl", ptrans, pt_err), ("host_transcript.jsonl", htrans, ht_err),
-                                  ("referee/referee.jsonl", referee_log, rj_err), ("referee/episodes.jsonl", episodes, ep_errors)):
-        if records is None and name != "referee/episodes.jsonl":   # reported above
-            why.append(f"{name} is missing")
-        elif errors:
-            why.append(f"{name} is cut off or damaged ({errors} unreadable line{'s' if errors > 1 else ''})")
     ended = _ended(referee_log)
     receipts = {r["episode"] for r in rows if isinstance(r["episode"], int)}
     no_ending = sorted(receipts - set(ended))
@@ -288,15 +280,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
                    f"requests used {censoring['requests_used']}")
     gw_records, gw_err = _read_jsonl(root / "gateway_transcript.jsonl")
     chain = _gateway_chain(host, gw_records, gw_err, kind)
-    if chain != UNAVAILABLE and chain.get("valid") is not True:
-        why.append(f"gateway transcript is not usable: {chain.get('note') or chain}")
-    completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows),
-                    "episodes_without_receipt": without_receipt, "unfinished_episode": unfinished, "host_status": host_status,
-                    "referee_status": ref_status, "player_exit_code": exit_code,
-                    "watchdog_fired": _get(host, "watchdog_fired"), "stop_reason": stop_reason,
-                    "incomplete": bool(why), "flag": "INCOMPLETE" if why else "complete", "reasons": why}
 
-    # ---- integrity
+    # ---- the recorded files
     shots_expected: dict[str, str] = {}
     transcript_hashes: list[str] = []
     for entry in ptrans or []:
@@ -323,19 +308,42 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     host_hashes = [(e.get("response") or {})["image"].get("sha256") for e in htrans or []
                    if isinstance((e.get("response") or {}).get("image"), dict)]
     host_vs_referee: Any = UNAVAILABLE if htrans is None or ptrans is None else host_hashes == transcript_hashes
-    receipt: Any = _replay_copy(ref) if run_replay else UNAVAILABLE
-    required = (root / "host_session.json", root / "host_transcript.jsonl", ref / "session.json", ref / "episodes.jsonl",
-                ref / "player_transcript.jsonl", ref / "referee.jsonl")
-    checks = {
-        "required_files_present": all(p.is_file() for p in required),
-        "screenshots_all_present": not missing,
-        "screenshots_hashes_match_transcript": not mismatched,
-        "no_unreferenced_screenshots": not unreferenced,
-        "episode_start_frames_match": not frames_bad,
-        "no_transcript_parse_errors": (pt_err + ht_err + ep_errors + rj_err + gw_err) == 0,
-        "host_and_referee_screenshot_hashes_agree": host_vs_referee is True,
-        "gateway_chain_valid": chain == UNAVAILABLE or chain.get("valid") is True,
+    # what is wrong with the recorded files, by check: any fault fails its check and makes the run incomplete
+    lines = {"host_transcript.jsonl": (htrans, ht_err, _get(host, "counts", "player_lines")),
+             "referee/player_transcript.jsonl": (ptrans, pt_err, _get(rsess, "counts", "requests")),
+             "referee/referee.jsonl": (referee_log, rj_err, UNAVAILABLE), "referee/episodes.jsonl": (episodes, ep_errors, UNAVAILABLE),
+             "gateway_transcript.jsonl": (gw_records, gw_err, UNAVAILABLE)}   # the gateway's own chain covers its length
+    required = ("host_session.json", "host_transcript.jsonl", "referee/session.json", "referee/episodes.jsonl",
+                "referee/player_transcript.jsonl", "referee/referee.jsonl")
+    chain_bad = chain != UNAVAILABLE and chain.get("valid") is not True
+    faults: dict[str, list[str]] = {
+        "required_files_present": [f"{name} is missing" for name in required if not (root / name).is_file()],
+        "screenshots_all_present": [f"referee/{name} is missing" for name in missing],
+        "screenshots_hashes_match_transcript": [f"referee/{name} is not the picture that was recorded" for name in mismatched],
+        "no_unreferenced_screenshots": [f"referee/player_transcript.jsonl does not mention {len(unreferenced)} of the saved screenshots, "
+                                        f"first {unreferenced[0]}"] if unreferenced else [],
+        "episode_start_frames_match": [f"referee/referee_frames/{name} is not the picture that was recorded" for name in frames_bad],
+        "no_transcript_parse_errors": [f"{name} is cut off or damaged ({errors} unreadable line{'s' if errors > 1 else ''})"
+                                       for name, (_, errors, _) in lines.items() if errors],
+        # the final manifest counts every line, so a whole file never has fewer lines than that
+        "transcripts_have_all_recorded_lines": [f"{name} is cut off or incomplete: {len(records)} of {count} recorded lines"
+                                                for name, (records, errors, count) in lines.items()
+                                                if records is not None and not errors and isinstance(count, int) and len(records) < count],
+        "host_and_referee_screenshot_hashes_agree": [] if host_vs_referee is True else [
+            "host_transcript.jsonl and referee/player_transcript.jsonl do not record the same screenshots"],
+        "gateway_chain_valid": [f"gateway transcript is not usable: {chain.get('note') or chain}"] if chain_bad else [],
     }
+    why += [fault for found in faults.values() for fault in found]
+
+    completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows),
+                    "episodes_without_receipt": without_receipt, "unfinished_episode": unfinished, "host_status": host_status,
+                    "referee_status": ref_status, "player_exit_code": exit_code,
+                    "watchdog_fired": _get(host, "watchdog_fired"), "stop_reason": stop_reason,
+                    "incomplete": bool(why), "flag": "INCOMPLETE" if why else "complete", "reasons": why}
+
+    # ---- integrity
+    receipt: Any = _replay_copy(ref) if run_replay else UNAVAILABLE
+    checks = {name: not found for name, found in faults.items()}
     if run_replay:
         checks["replay_reproduced"] = isinstance(receipt, dict) and receipt.get("reproduced") is True
     integrity = {"ok": all(checks.values()) and not problems, "checks": checks, "problems": problems,
