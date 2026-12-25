@@ -363,6 +363,8 @@ class VisionGateway:
         if fields == contract.BRIEF_FIELDS:
             return
         if fields == contract.ERROR_FIELDS:
+            if response["error"] == contract.ENVIRONMENT_FAILURE_MESSAGE:   # the game broke: nothing is left to play
+                raise self.stop("game_failure")
             parts = [{"type": "text", "text": json.dumps({"error": redact(response["error"])})}]
             self._attach_result(parts, is_error=True, ended=True, session_over=False)
             if response["error"] == GAME_REQUEST_LIMIT_MESSAGE:   # the referee will refuse everything from now on

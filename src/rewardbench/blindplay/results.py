@@ -250,7 +250,9 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         why.append(f"watchdog_fired={_get(host, 'watchdog_fired')!r}")
     game_failure = _get(rsess, "environment_failure")
     if game_failure != UNAVAILABLE:   # the referee still closes normally afterwards, so its status does not show it
-        why.append(f"the game itself failed: {(str(game_failure).splitlines() or [''])[0][:300]}")
+        game_failure = (str(game_failure).splitlines() or [""])[0][:300]
+        calls = _get(host, "counts", "model_calls")
+        why.append(f"the game itself failed: {game_failure}" + (f"; model calls made: {calls}" if calls != UNAVAILABLE else ""))
     for key in ("failure", "gateway_failure"):
         if _get(host, key) != UNAVAILABLE:
             why.append(f"{key}: {_get(host, key)}")
@@ -273,6 +275,16 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
         problems.append(f"episode {e['episode']} has no receipt in episodes.jsonl")
     censoring = _censoring(rsess, ptrans, referee_log, planned, len(rows))
     unfinished = _unfinished(referee_log, rows)
+    broken: dict[str, Any] | None = None
+    for r in referee_log or []:
+        if r.get("event") == "environment_failure":
+            broken = {"episode": r.get("episode", UNAVAILABLE), "frames_played": r.get("episode_frame_after", UNAVAILABLE),
+                      "error": (str(r.get("error", UNAVAILABLE)).splitlines() or [""])[0][:300],
+                      "model_calls": _get(host, "counts", "model_calls")}
+    if broken:
+        unfinished = None   # the same episode, and why it has no outcome is known
+        why.append(f"episode {broken['episode']} ended in an environment failure after {broken['frames_played']} frames, "
+                   "not by anything the player did: it has no outcome")
     if unfinished:
         why.append(f"episode {unfinished['episode']} was started but not finished: {unfinished['frames_played']} frames played, no outcome")
     if censoring["flag"] == CENSORED:
@@ -336,7 +348,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     why += [fault for found in faults.values() for fault in found]
 
     completeness = {"planned_episodes": planned, "censoring": censoring, "finished_episodes": len(rows),
-                    "episodes_without_receipt": without_receipt, "unfinished_episode": unfinished, "host_status": host_status,
+                    "episodes_without_receipt": without_receipt, "unfinished_episode": unfinished,
+                    "environment_failure": broken, "host_status": host_status,
                     "referee_status": ref_status, "player_exit_code": exit_code,
                     "watchdog_fired": _get(host, "watchdog_fired"), "stop_reason": stop_reason,
                     "incomplete": bool(why), "flag": "INCOMPLETE" if why else "complete", "reasons": why}

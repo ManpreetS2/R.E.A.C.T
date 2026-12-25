@@ -168,6 +168,7 @@ class Host:
         self.status = "starting"
         self.failure: str | None = None
         self.gateway_failure: str | None = None
+        self.game_failed = False                         # the referee reported that the game or its browser broke
         self.watchdog_fired = False
         self._files = {n: open(self.out / n, "a", encoding="utf-8")
                        for n in ("host_transcript.jsonl", "player_stderr.jsonl", "gateway_transcript.jsonl")}
@@ -271,6 +272,8 @@ class Host:
         line = self._referee_call(canonical)
         self.counts["forwarded_to_referee"] += 1
         reply = json.loads(line)
+        if reply.get("error") == contract.ENVIRONMENT_FAILURE_MESSAGE:
+            self.game_failed = True
         if self.owned:
             try:
                 self.gateway.record_game(reply)
@@ -339,6 +342,9 @@ class Host:
         if isinstance(self.gateway, DisabledGateway):
             self.counts["model_rejected"] += 1
             return self._reject("no model gateway is enabled for this session"), "rejected"
+        if self.game_failed:
+            self.counts["model_rejected"] += 1
+            return self._gateway_ended(), "rejected"
         if self.counts["model_calls"] >= self.config.max_model_calls:
             self.counts["model_rejected"] += 1
             return self._reject("model call budget exhausted"), "rejected"

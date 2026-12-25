@@ -150,6 +150,7 @@ class Session:
             "network": {"served": sorted({r["url"] for r in self.referee.requests if r["result"] == "served"}),
                         "blocked": [r["url"] for r in self.referee.requests if r["result"] == "blocked"]},
             "page_errors": list(self.referee.page_errors),
+            "screenshot_failures": list(self.referee.screenshot_failures),
             "episode_outcomes": [e["outcome"] for e in self.episodes],
             "environment_failure": self.failure,
         }
@@ -204,7 +205,10 @@ class Session:
         except Exception as exc:  # noqa: BLE001 - any environment failure ends the session, with a record
             self.failure = f"{type(exc).__name__}: {str(exc)[:2000]}"
             self.session_over = True
-            response = contract.error("environment failure; the session has ended", self.contract)
+            response = contract.error(contract.ENVIRONMENT_FAILURE_MESSAGE, self.contract)
+            if self.episode and not any(e["episode"] == self.episode for e in self.episodes):   # it has no outcome
+                self._append("referee.jsonl", {"event": "environment_failure", "episode": self.episode, "utc": _now(),
+                                               "episode_frame_after": self.episode_frame, "error": self.failure})
             self._write_manifest("aborted_environment_failure")
         recorded = json.loads(json.dumps(response))
         if "image" in recorded:

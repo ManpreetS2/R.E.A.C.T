@@ -17,6 +17,8 @@ from typing import Any, Mapping
 OBJECTIVE = "Land the rocket."
 MAX_FRAMES_PER_ACT = 120
 FRAMES_PER_SECOND = 60
+# the referee's reply when the game or its browser broke; it refuses everything afterwards
+ENVIRONMENT_FAILURE_MESSAGE = "environment failure; the session has ended"
 
 
 def _tools(keys: tuple[str, ...]) -> tuple[dict[str, Any], ...]:
