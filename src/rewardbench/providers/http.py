@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Mapping, Protocol
@@ -62,6 +64,36 @@ class HttpCallError(Exception):
         self.retry_after_s = retry_after_s
 
 
+def _is_loopback(url: str) -> bool:
+    host = urllib.parse.urlsplit(url).hostname or ""
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.rstrip(".").lower() == "localhost"
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib would repeat the request, headers and all, at whatever address the answer names."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        fp.close()
+        raise TransportError(
+            f"the provider answered with a redirect (HTTP {code}); refused, because following it would send the API key to another address",
+            retryable=False,
+        )
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _open(request: urllib.request.Request, timeout: float):
+    """Never follows a redirect. A server on this computer is always reached directly: a proxy would see the whole request,
+    key included."""
+    handlers: list[urllib.request.BaseHandler] = [_RefuseRedirects()]
+    if _is_loopback(request.full_url):
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
+
+
 class UrllibTransport:
     """Stdlib client used only when a live adapter is actually called."""
 
@@ -74,7 +106,7 @@ class UrllibTransport:
         )
         started = time.perf_counter()
         try:
-            with urllib.request.urlopen(outbound, timeout=request.timeout_s) as response:
+            with _open(outbound, timeout=request.timeout_s) as response:
                 body = response.read()
                 status = int(response.status)
                 headers = {key: value for key, value in response.headers.items()}

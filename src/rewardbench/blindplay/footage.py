@@ -112,6 +112,7 @@ def _capture_pass(original: Path, work: Path, every: int) -> tuple[list[dict[str
                              player_label=f"footage capture of {original.name} (referee verification, not a player)",
                              player_is_ai=False, keyset=manifest["player_contract"]["keyset"]) as s:
         for i, entry in enumerate(transcript):
+            replay_mod.apply_time_limit(s, entry, manifest)
             if "raw_line_base64" in entry:
                 raw = base64.b64decode(entry["raw_line_base64"])
                 request, rejection = serve.decode_line(raw)
@@ -221,6 +222,10 @@ def render(session_dir: Path, out: Path, *, every: int = 1, episode: int | None 
     for name in ("session.json", "player_transcript.jsonl", "referee.jsonl", "episodes.jsonl"):
         if not (session_dir / name).is_file():
             raise FootageRefused(f"{session_dir} is not a recorded session (missing {name})")
+        try:
+            json.loads((session_dir / name).read_text(encoding="utf-8")) if name.endswith(".json") else replay_mod._lines(session_dir / name)
+        except ValueError as exc:
+            raise FootageRefused(f"{name} is damaged, for example cut off by a crash: {exc}") from None
     if out.exists():
         raise FileExistsError(f"{out} already exists; footage never overwrites")
     out.mkdir(parents=True)
@@ -243,6 +248,8 @@ def render(session_dir: Path, out: Path, *, every: int = 1, episode: int | None 
         host = results._read_json(session_dir.resolve().parent / "host_session.json")
         label = build_label(manifest, session_sha, episodes, host)
         episode_numbers = sorted({f["episode"] for f in frames})
+        if not episode_numbers:
+            raise FootageRefused("the recording has no game frame to show")
         if episode is not None:
             if episode not in episode_numbers:
                 raise FootageRefused(f"episode {episode} is not in the recorded session (has {episode_numbers})")

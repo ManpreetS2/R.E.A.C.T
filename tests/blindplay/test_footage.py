@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import pytest
 
@@ -123,3 +124,26 @@ def test_refuses_to_overwrite(recorded, tmp_path):
 def test_cli(recorded, tmp_path):
     assert footage.main([str(recorded), "--out", str(tmp_path / "cli"), "--every", "25"]) == 0
     assert (tmp_path / "cli" / "footage.json").is_file()
+
+
+def _over(out, *, limit, expired):
+    """One act, then an act refused with "session is over"; ``expired`` says whether the time limit really had passed."""
+    with session_mod.Session(out, max_episodes=1, episode_frame_budget=75, max_wall_seconds=limit,
+                             player_label="scripted:pytest-fixture (NOT AI)", player_is_ai=False) as s:
+        s.handle({"tool": "act", "keys": [], "frames": 20})
+        if expired:
+            time.sleep(max(0.0, limit - (time.monotonic() - s._t0)) + 0.2)
+        else:
+            s.session_over = True
+        assert s.handle({"tool": "act", "keys": [], "frames": 20})["error"] == "session is over"
+    return out
+
+
+def test_a_session_ended_by_the_time_limit_still_replays(tmp_path):
+    side = footage.render(_over(tmp_path / "s", limit=20.0, expired=True), tmp_path / "out", every=10)
+    assert side["replay_receipt"]["reproduced"] is True and side["label"]["outcomes"] == {}
+
+
+def test_a_refusal_before_the_time_limit_is_not_excused(tmp_path):
+    with pytest.raises(footage.FootageRefused, match="did not reproduce"):
+        footage.render(_over(tmp_path / "s", limit=3600.0, expired=False), tmp_path / "out", every=10)

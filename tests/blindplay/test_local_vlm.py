@@ -11,6 +11,7 @@ import dataclasses
 import hashlib
 import http.client
 import json
+import os
 import socket
 import threading
 from decimal import Decimal
@@ -37,6 +38,14 @@ FAKE_WEIGHTS_SHA = "a" * 64
 FAKE_MMPROJ_SHA = "b" * 64
 HF_REV = "c" * 40
 ZERO_PRICING = mg.ModelPricing("0", "0", source="local-inference-0-usd")
+
+
+@pytest.fixture(autouse=True)
+def plain_environment(monkeypatch):
+    """The local transport refuses to run beside proxy or cloud-credential variables, which cloud machines set. Tests of
+    those refusals pass their own environment."""
+    for name in [*loc_t._PROXY_ENV_NAMES, *ls.ambient_cloud_credentials(os.environ)]:
+        monkeypatch.delenv(name, raising=False)
 
 
 def _prov(**overrides: Any) -> lp.LocalProvenance:

@@ -182,7 +182,11 @@ def check(ref: Path) -> dict[str, Any]:
         receipt, seen = replay_and_read_hud(ref)
     except Exception as exc:  # noqa: BLE001 - a damaged session can fail anywhere; that is itself the finding
         receipt, seen = {"reproduced": False, "error": f"{type(exc).__name__}: {str(exc)[:500]}"}, {}
-    return compare(read_jsonl(ref / "episodes.jsonl"), read_jsonl(ref / "referee.jsonl"), seen, receipt)
+    try:
+        episodes, log = read_jsonl(ref / "episodes.jsonl"), read_jsonl(ref / "referee.jsonl")
+    except (OSError, ValueError) as exc:   # cut off by a crash: nothing in it can be confirmed
+        return compare([], [], {}, {"reproduced": False, "error": f"damaged record: {exc}"})
+    return compare(episodes, log, seen, receipt)
 
 
 def render_text(result: dict[str, Any]) -> str:
