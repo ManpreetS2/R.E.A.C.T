@@ -66,6 +66,26 @@ def redact(text: Any, limit: int = 500) -> str:
     return _SECRET.sub("[redacted]", str(text))[:limit]
 
 
+def with_deadline(call: Callable[[], providers.TransportResponse], seconds: float) -> providers.TransportResponse:
+    """Runs ``call`` under one hard limit for all of it: a provider that hangs or drips cannot hang the session."""
+    outcome: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            outcome["response"] = call()
+        except BaseException as exc:  # noqa: BLE001 - passed to the caller's thread below
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=run, daemon=True, name="gateway-transport")
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise providers.TransportTimeout("provider did not answer in time")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["response"]
+
+
 class GatewayStopped(RuntimeError):
     """The model session is over; ``reason`` is recorded. No provider call was or will be made after this."""
 
@@ -506,23 +526,8 @@ class VisionGateway:
             raise self.stop("consecutive_invalid_replies")
 
     def _send(self, wire: dict[str, Any]) -> providers.TransportResponse:
-        """Runs the transport under a hard timeout: a provider that hangs cannot hang the session."""
-        outcome: dict[str, Any] = {}
-
-        def run() -> None:
-            try:
-                outcome["response"] = self.transport.send(wire, self.config.provider_timeout_seconds)
-            except BaseException as exc:  # noqa: BLE001 - passed to the caller's thread below
-                outcome["error"] = exc
-
-        thread = threading.Thread(target=run, daemon=True, name="gateway-transport")
-        thread.start()
-        thread.join(self.config.provider_timeout_seconds)
-        if thread.is_alive():
-            raise providers.TransportTimeout("provider did not answer in time")
-        if "error" in outcome:
-            raise outcome["error"]
-        return outcome["response"]
+        timeout = self.config.provider_timeout_seconds
+        return with_deadline(lambda: self.transport.send(wire, timeout), timeout)
 
     def _attempt(self) -> providers.ProviderReply | None:
         """One provider call with its budget gate. Returns ``None`` when the turn should be retried."""
@@ -638,6 +643,10 @@ class VisionGateway:
         usage = reply.usage if reply.usage is not None and reply.usage.total_input_tokens > 0 else None
         charged = self.config.pricing.cost(usage) if usage is not None else worst
         basis = "provider_usage" if usage is not None else "worst_case_usage_missing"
+        # Our prices are the authorized model's list prices. For anything else the whole reservation stays booked.
+        other = "model_mismatch" if reply.model != self.config.model_id else None if reply.list_price else "above_list_price"
+        if usage is not None and other is not None:
+            charged, basis = max(charged, worst), f"{other}:worst_case_unverified"
         self.ledger.settle(reservation, charged=charged, basis=basis,
                            detail={"usage": asdict(usage) if usage else None, "request_id": redact(reply.request_id, 128)})
         self._charged += charged

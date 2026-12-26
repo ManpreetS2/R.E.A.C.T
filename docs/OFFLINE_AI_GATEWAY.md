@@ -149,7 +149,7 @@ an entry and keeps the earlier ones. Limits of this design are listed below.
 | Rate limit | No charge, bounded wait, retry, stop after 3 | yes |
 | Malformed reply | Worst-case charge, never interpreted | yes |
 | Hallucinated tool, bad arguments, extra fields | Answered with an error; nothing reaches the game | yes |
-| A different model answers | `model_mismatch` (protects the pre-registered id) | yes |
+| A different model answers | `model_mismatch` (protects the pre-registered id); the whole reservation stays booked, because our prices are not that model's | yes |
 | Invalid screenshot | Session ends, no call, player not shown it | yes |
 | Gateway exception | `aborted_gateway_failure`; player gets the fixed message; reservation stays open | yes (real sandbox) |
 | Player killed | Host closes; records and ledger consistent; referee session replays | yes (real sandbox) |

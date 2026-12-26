@@ -8,7 +8,8 @@ Opening the gate takes all of the following, checked in this order, and each fai
 1. ``model_gateway.LIVE_CALLS_PERMITTED`` set to True in a reviewed commit (nothing else is even looked at until then),
 2. no provider credential in the environment (such a variable would also switch Claude Code to API billing),
 3. an owner-written authorization file: exact fields, no placeholders, not expired, recent price check, bound to the exact
-   configuration hash and the exact clean git commit, thinking setting supported, within the owner-approved limits,
+   configuration hash and the exact clean git commit, thinking setting supported, the approved model and effort, prices not
+   below the list, within the owner-approved limits,
 4. Windows; a Mac only when the authorized commit's ``PROJECT.md`` holds the owner's dated decision for the smoke test,
 5. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
 6. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
@@ -47,10 +48,12 @@ MESSAGES_PATH = "/v1/messages"
 # Generates nothing and is documented as "free to use" (platform.claude.com/docs/en/build-with-claude/token-counting, read 2026-12-26).
 # The documentation does not say that about listing models, so the key is checked with this one.
 COUNT_TOKENS_PATH = "/v1/messages/count_tokens"
-KEY_CHECK_SECONDS = 30.0
+KEY_CHECK_SECONDS = 30.0             # for all of it, not for each part of the answer
+KEY_CHECK_MAX_BYTES = 64 * 1024
 KEY_AGE_WARNING = timedelta(days=1)
 ANTHROPIC_VERSION = "2023-06-01"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+MAX_JSON_DEPTH = 64                  # a real answer nests about 5 deep; json, str and the log would fail on thousands
 MAX_AUTHORIZATION_DAYS = 7
 MAX_PRICE_CHECK_AGE_DAYS = 7
 # Adaptive thinking is refused for now. The documentation requires thinking blocks to be echoed during tool use, while the
@@ -68,6 +71,15 @@ RECORDED_SPENDING_USD = Decimal("0.106019")
 # Only the smoke test may go through this gate (D7). The study needs its own reviewed change here, as it does for its cap (D10).
 APPROVED_MAX_EPISODES = 1
 APPROVED_MAX_MODEL_CALLS = 30
+# The model and effort of the M1 authorization (PROJECT.md, D2-D6). A file with a correct hash cannot name others.
+APPROVED_MODEL_ID = "claude-haiku-5-5"
+APPROVED_EFFORT = "low"
+# Its list prices per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-26. An authorization
+# may state higher ones, never lower. A cache write costs up to twice the input price (one hour), a cache read a tenth of it.
+LIST_PRICES_USD = {"input_per_mtok": Decimal("0.10"), "output_per_mtok": Decimal("0.50"),
+                   "over_threshold_input_per_mtok": Decimal("0.50"), "over_threshold_output_per_mtok": Decimal("2.50")}
+LIST_PRICE_THRESHOLD_TOKENS = 100_000    # prompts above it cost the higher prices
+LIST_CACHE_WRITE_MULTIPLIER = Decimal(2)
 REPOSITORY = Path(__file__).resolve().parents[3]
 # Protocol section 3 and D6 fix Windows. A Mac is allowed only once this decision, dated, is a paragraph of PROJECT.md.
 MAC_DECISION = (
@@ -161,7 +173,7 @@ def load_authorization(path: Path) -> LiveAuthorization:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError as exc:
         raise LiveGateRefused(f"cannot read the authorization file: {type(exc).__name__}") from None
-    except ValueError:
+    except (ValueError, RecursionError):
         raise LiveGateRefused("the authorization file is not valid JSON") from None
     expected = {f.name for f in fields(LiveAuthorization)}
     if not isinstance(raw, dict) or set(raw) != expected:
@@ -184,6 +196,13 @@ def _check_authorization(auth: LiveAuthorization, config: model_gateway.GatewayC
         raise LiveGateRefused(f"thinking {auth.thinking!r} is not supported by the live gate: {SUPPORTED_THINKING}")
     if auth.config_sha256 != config.sha256():
         raise LiveGateRefused("the authorization's config_sha256 does not match its own settings")
+    if auth.model_id != APPROVED_MODEL_ID or auth.effort != APPROVED_EFFORT:
+        raise LiveGateRefused(f"only {APPROVED_MODEL_ID} at effort {APPROVED_EFFORT} is approved, not {auth.model_id!r} at {auth.effort!r}")
+    for name, listed in LIST_PRICES_USD.items():
+        if getattr(config.pricing, name) < listed:
+            raise LiveGateRefused(f"{name} is below the list price of ${listed}")
+    if auth.threshold_input_tokens > LIST_PRICE_THRESHOLD_TOKENS or config.pricing.cache_write_multiplier < LIST_CACHE_WRITE_MULTIPLIER:
+        raise LiveGateRefused("the price threshold or the cache price is below the list price")
     if spend_ledger.usd(auth.session_cap_usd) > APPROVED_SESSION_CAP_USD:
         raise LiveGateRefused(f"the session cap is above the approved ${APPROVED_SESSION_CAP_USD}")
     if spend_ledger.usd(auth.cumulative_cap_usd) > APPROVED_CUMULATIVE_CAP_USD:
@@ -460,6 +479,15 @@ def _https_connection(timeout: float) -> http.client.HTTPConnection:
     return http.client.HTTPSConnection(ANTHROPIC_HOST, timeout=timeout, context=ssl.create_default_context())
 
 
+def _too_deep(value: Any) -> bool:
+    layer = [value]
+    for _ in range(MAX_JSON_DEPTH):
+        layer = [child for v in layer if isinstance(v, (dict, list)) for child in (v.values() if isinstance(v, dict) else v)]
+        if not layer:
+            return False
+    return True
+
+
 class AnthropicLiveTransport:
     """POST /v1/messages, one attempt per call. Construct only through ``open_gate``."""
     is_offline = False
@@ -485,7 +513,7 @@ class AnthropicLiveTransport:
         extra = set(wire_request) - _ALLOWED_WIRE_FIELDS
         if extra:
             raise model_gateway.LiveCallsDisabled(f"refusing to send unexpected request fields: {sorted(extra)}")
-        if wire_request.get("model") != self.authorization.model_id:
+        if not wire_request.get("model") == self.authorization.model_id == APPROVED_MODEL_ID:
             raise model_gateway.LiveCallsDisabled("refusing to send a request for a model that was not authorized")
         if self.requests_sent >= min(self.authorization.max_model_calls, APPROVED_MAX_MODEL_CALLS):
             raise model_gateway.LiveCallsDisabled("the authorized number of model calls has been used")
@@ -498,29 +526,35 @@ class AnthropicLiveTransport:
             raise model_gateway.LiveCallsDisabled(DISABLED_MESSAGE)
         if self.key_checked:
             raise model_gateway.LiveCallsDisabled("the key has already been checked")
+        if self.authorization.model_id != APPROVED_MODEL_ID:
+            raise model_gateway.LiveCallsDisabled("refusing to check the key for a model that is not approved")
         self.key_checked = True
-        return self._post(COUNT_TOKENS_PATH, {"model": self.authorization.model_id, "messages": [{"role": "user", "content": "Key check."}]},
-                          timeout)
+        question = {"model": APPROVED_MODEL_ID, "messages": [{"role": "user", "content": "Key check."}]}
+        return model_gateway.with_deadline(lambda: self._post(COUNT_TOKENS_PATH, question, timeout, KEY_CHECK_MAX_BYTES), timeout)
 
-    def _post(self, path: str, wire_request: dict[str, Any], timeout: float) -> providers.TransportResponse:
+    def _post(self, path: str, wire_request: dict[str, Any], timeout: float, most: int | None = None) -> providers.TransportResponse:
+        """``timeout`` is for each read. The caller sets the deadline for the whole request."""
+        most = MAX_RESPONSE_BYTES if most is None else most
         body = json.dumps(wire_request).encode("utf-8")
         headers = {"Authorization": self._secret.header(), "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
         connection = self._connect(timeout)
         try:
             connection.request("POST", path, body=body, headers=headers)
             response = connection.getresponse()
-            raw = response.read(MAX_RESPONSE_BYTES + 1)
+            raw = response.read(most + 1)
             received = {k.lower(): v for k, v in response.getheaders()}
             status = response.status
         except (socket.timeout, TimeoutError):
             raise providers.TransportTimeout("provider did not answer in time") from None
         finally:
             connection.close()
-        if len(raw) > MAX_RESPONSE_BYTES:
+        if len(raw) > most:
             return providers.TransportResponse(status, None, received)
         try:
             parsed: Any = json.loads(raw)
-        except ValueError:
+            if _too_deep(parsed):
+                raise ValueError("nested too deeply")
+        except (ValueError, RecursionError):
             parsed = raw[:2000].decode("utf-8", errors="replace")
         return providers.TransportResponse(status, parsed, received)
 

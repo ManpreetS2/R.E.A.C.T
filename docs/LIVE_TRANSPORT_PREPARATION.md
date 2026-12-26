@@ -118,7 +118,7 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 1 | `LIVE_CALLS_PERMITTED` True, in a reviewed commit | **Now.** Nothing else is even read |
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
-| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, more than 1 episode or 30 model calls (also with a recomputed hash), opening balance below $0.106019, checkout dirty or not at the authorized commit |
+| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, any model but `claude-haiku-5-5` or any effort but `low`, any price below the list ([source](https://platform.claude.com/docs/en/about-claude/pricing), read 2026-12-26; both pinned in the code, so a recomputed hash does not help), not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, more than 1 episode or 30 model calls (also with a recomputed hash), opening balance below $0.106019, checkout dirty or not at the authorized commit |
 | 5 | Windows | Any other system. A Mac passes only with the owner's exact, dated decision ([wording](#the-same-steps-on-a-mac)) in `PROJECT.md` at the authorized commit, and only for one episode and at most 30 calls |
 | 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
 | 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
@@ -127,12 +127,14 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 **Then the key is checked for free.** One request to `/v1/messages/count_tokens` goes out after the sentence and before the approval is used. It
 generates nothing, and the [documentation](https://platform.claude.com/docs/en/build-with-claude/token-counting) calls it "free to use" (read on
 2026-12-26; it does not say that about listing models). It is sent once and logged in the ledger, without the key. If the key is refused or there
-is no clear answer, nothing starts and the approval can still be used. It cannot show whether there is credit on the account. A key file older
+is no clear answer within 30 seconds in all and 64 KB, nothing starts and the approval can still be used. It cannot show whether there is credit on the account. A key file older
 than a day only gets a warning with its age.
 
 **What each paid call reserves.** One token per byte sent, 1,600 per picture (1,196 documented) and 1,024 for what the provider adds (286
 documented), all at the dearest input price (a one-hour cache write, twice the normal price), plus the full 2,048 output tokens. If that would
-pass $0.50 or $1.00, the call is not made. If the provider still reports more, the run stops at once (`charge_above_reservation`). A normal
+pass $0.50 or $1.00, the call is not made. If the provider still reports more, the run stops at once (`charge_above_reservation`). If
+another model answers, it stops too (`model_mismatch`) and the whole reservation stays booked. It also stays booked, without a stop, when the
+reply says that it ran in the US only, which costs 1.1 times the list price and can be a [workspace's default](https://platform.claude.com/docs/en/manage-claude/data-residency). A normal
 episode keeps all 30 calls: with 300 characters of text per move the reservations grow from $0.0018 to $0.0076 a call, $0.15 for all 30 together,
 even if every call cost all of it. The protocol (section 6, Money) still describes the looser estimate, which now only decides the context limit
 and offline runs. **This needs a decision before the study.**
@@ -340,6 +342,7 @@ How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no mon
 | `"stop_reason": "session_over"` or `"model_call_limit"` | A complete attempt |
 | `"provider_rejected_401"` | Anthropic refused the key after the free check had passed. Check it in the Console |
 | `"charge_above_reservation"` | Anthropic reported more than the program had calculated as the most possible. Report it before any other run |
+| `"model_mismatch"` | Another model answered. The most that call could have cost at Haiku 5.5 prices is booked. Check the real cost in the Console before anything else |
 | `"provider_rejected_402"` | No credit left on the account |
 | `"consecutive_provider_errors"` | Three failures in a row: a rate limit, an overload, or broken or missing answers |
 | `"budget_exhausted_session"` or `"budget_exhausted_cumulative"` | The next call could have passed $0.50, or $1.00 in total, so it was not made |

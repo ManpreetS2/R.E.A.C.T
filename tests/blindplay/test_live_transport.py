@@ -88,13 +88,16 @@ class MockApi:
                 if self.path == "/v1/messages/count_tokens":
                     outer.checks.append({"headers": {k.lower(): v for k, v in self.headers.items()}, "body": json.loads(body)})
                     if callable(outer.check):
-                        outer.check()
+                        outer.check(self.wfile)
                         return      # the connection just closes
-                    data = json.dumps(outer.check[1]).encode()
+                    data = outer.check[1] if isinstance(outer.check[1], bytes) else json.dumps(outer.check[1]).encode()
                     self.send_response(outer.check[0])
                     self.send_header("content-length", str(len(data)))
                     self.end_headers()
-                    self.wfile.write(data)
+                    try:
+                        self.wfile.write(data)
+                    except OSError:
+                        pass
                     return
                 outer.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": json.loads(body)})
                 item = outer.script.pop(0) if outer.script else (200, {}, message([{"type": "text", "text": "done"}], "end_turn"))
@@ -1636,7 +1639,7 @@ def test_a_rejected_key_is_noticed_for_free_and_uses_nothing_up(owner, live_flag
     assert sl.SpendLedger(owner["ledger"], mode=sl.MODE_LIVE).state().committed == before
 
 
-def _hang_up():
+def _hang_up(wfile):
     pass
 
 
@@ -1798,3 +1801,169 @@ def test_offline_accounting_keeps_the_protocols_estimate(tmp_path):
     (call,) = _calls(records)
     assert "input_tokens_upper_bound" not in call
     assert Decimal(call["worst_case_usd"]) == config.pricing.cost(mp.Usage(call["estimated_input_tokens"], config.max_output_tokens))
+
+
+# ---------------------------------------------------------------- model, effort and prices are pinned in code, not in the file
+LIST_PRICES = {"input_per_mtok": "0.10", "output_per_mtok": "0.50", "over_threshold_input_per_mtok": "0.50", "over_threshold_output_per_mtok": "2.50"}
+
+
+def _written(owner, monkeypatch, **change):
+    owner["authorization"].write_text(json.dumps(authorization(**change)), encoding="utf-8")     # with a recomputed hash
+    monkeypatch.setattr(lt, "read_credential", lambda path: pytest.fail("the key was read"))
+
+
+@pytest.mark.parametrize("change", [{"model_id": "claude-opus-5-6"}, {"model_id": "claude-haiku-4-5"}, {"model_id": "claude-haiku-5-5 "},
+                                    {"model_id": "claude-haiku-5-5-fast"}, {"effort": "high"}, {"effort": "medium"}])
+def test_only_the_approved_model_and_effort_open_the_gate(owner, live_flag, monkeypatch, change):
+    _written(owner, monkeypatch, **change)
+    with pytest.raises(lt.LiveGateRefused, match="only claude-haiku-5-5 at effort low"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+@pytest.mark.parametrize("change", [{name: value} for name, listed in LIST_PRICES.items() for value in ("0", str(Decimal(listed) - Decimal("0.001")))]
+                         + [dict.fromkeys(LIST_PRICES, "0"), {"threshold_input_tokens": 100001}, {"threshold_input_tokens": 10**9}])
+def test_prices_below_the_list_are_refused(owner, live_flag, monkeypatch, change):
+    _written(owner, monkeypatch, **change)
+    with pytest.raises(lt.LiveGateRefused, match="list price"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+def test_a_forged_authorization_asks_nothing_and_uses_nothing(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note):
+    owner["authorization"].write_text(json.dumps(authorization(model_id="claude-opus-5-6")), encoding="utf-8")
+    code, server = _checked(owner, monkeypatch, tmp_path, (200, {"input_tokens": 9}))
+    assert code == 3 and "REFUSED" in capsys.readouterr().err and server.checks == server.requests == []
+    assert not owner["ledger"].exists() and not list(private_home_note.parent.glob("*.used"))
+
+
+def test_higher_prices_are_allowed(owner, live_flag):
+    owner["authorization"].write_text(json.dumps(authorization(input_per_mtok="0.11", threshold_input_tokens=90000)), encoding="utf-8")
+    assert gate(owner).config.pricing.input_per_mtok == Decimal("0.11")
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_every_kind_of_token_is_booked_at_its_list_price_or_more(owner, live_flag, over):
+    """The price page read on 2026-12-26: input, 5-minute and 1-hour cache writes, cache reads, output."""
+    listed = {"input": "0.10", "write": "0.20", "read": "0.01", "output": "0.50"}
+    if over:
+        listed = {k: Decimal(v) * 5 for k, v in listed.items()}
+    count, price = (100_001 if over else 100_000), gate(owner).config.pricing
+    for kind, usage in {"input": mp.Usage(count, 0), "write": mp.Usage(0, 0, cache_write_tokens=count), "read": mp.Usage(0, 0, cache_read_tokens=count)}.items():
+        assert price.cost(usage) >= Decimal(listed[kind]) * count / 1_000_000, kind
+    prompt = mp.Usage(count, 0)
+    assert price.cost(mp.Usage(count, 2048)) - price.cost(prompt) >= Decimal(listed["output"]) * 2048 / 1_000_000
+
+
+def test_the_transport_itself_sends_only_to_the_approved_model(owner, api, live_flag):
+    server = api()
+    session = gate(owner, connection=server.connection)
+    object.__setattr__(session.authorization, "model_id", "claude-opus-5-6")
+    with pytest.raises(mg.LiveCallsDisabled):
+        session.transport.send({"model": "claude-opus-5-6"}, 5.0)
+    with pytest.raises(mg.LiveCallsDisabled):
+        session.transport.check_key()
+    assert server.requests == server.checks == []
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-6", None, "", "claude-haiku-5-5-20261007"])
+@pytest.mark.parametrize("usage", [{"input_tokens": 2500, "output_tokens": 50}, {"input_tokens": 60000, "output_tokens": 2000}])
+def test_a_reply_from_another_model_keeps_the_whole_reservation(owner, api, live_flag, model, usage):
+    server = api([(200, {}, message([tool_use()], model=model, usage=usage))])
+    session, gateway, _, records = build(owner, server)
+    with pytest.raises(mg.GatewayStopped):
+        gateway.turn()
+    (call,) = _calls(records)
+    listed = session.config.pricing.cost(mp.parse_usage(usage))
+    assert gateway.stop_reason == "model_mismatch" and len(server.requests) == 1
+    assert Decimal(call["outcome"]["charged_usd"]) == max(Decimal(call["worst_case_usd"]), listed)
+    state = session.ledger.state()
+    assert state.spent - state.opening == Decimal(call["outcome"]["charged_usd"]) and not state.open_reservations
+
+
+@pytest.mark.parametrize("geo,full", [("us", True), ("somewhere", True), (7, True), ("global", False), ("not_available", False), (None, False)])
+def test_a_reply_billed_above_the_list_price_keeps_the_whole_reservation(owner, api, live_flag, geo, full):
+    """A workspace can default to US-only inference, which costs 1.1 times the list price."""
+    usage = {"input_tokens": 2500, "output_tokens": 50, "inference_geo": geo}
+    session, gateway, _, records = build(owner, api([(200, {}, message([tool_use()], usage=usage))]))
+    assert gateway.turn()["tool_calls"]
+    (call,) = _calls(records)
+    assert (Decimal(call["outcome"]["charged_usd"]) == Decimal(call["worst_case_usd"])) is full
+    assert session.ledger.state().session_total["s"] == Decimal(call["outcome"]["charged_usd"])
+
+
+# ---------------------------------------------------------------- the key check ends in time, with a small answer
+def _drip(part):
+    def answer(wfile):
+        try:
+            wfile.write(b"HTTP/1.1 200 OK\r\n" + (b"" if part == "headers" else b"content-length: 100000\r\n\r\n"))
+            for i in range(60):
+                wfile.write(b"x-a%d: b\r\n" % i if part == "headers" else b" ")
+                wfile.flush()
+                time.sleep(0.2)
+        except OSError:
+            pass
+    return answer
+
+
+@pytest.mark.parametrize("part", ["headers", "body"])
+def test_the_key_check_has_one_deadline_however_slowly_the_answer_drips(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note, part):
+    check = lt.AnthropicLiveTransport.check_key
+    took = []
+
+    def timed(self):
+        started = time.monotonic()
+        try:
+            return check(self, 1.0)
+        finally:
+            took.append(time.monotonic() - started)
+
+    monkeypatch.setattr(lt.AnthropicLiveTransport, "check_key", timed)
+    code, server = _checked(owner, monkeypatch, tmp_path, _drip(part))
+    shown = capsys.readouterr().err
+    assert took[0] < 4, took
+    assert code == 3 and "could not be checked" in shown and "approval can still be used" in shown
+    assert len(server.checks) == 1 and server.requests == [] and _approval_unused(owner, private_home_note)
+
+
+NESTED = b"[" * 200_000 + b"]" * 200_000
+
+
+@pytest.mark.parametrize("body", [b'{"input_tokens": 9, "x": "' + b"y" * 70_000 + b'"}', b'{"input_tokens": 9, "x": ' + b"[" * 25_000 + b"]" * 25_000 + b"}",
+                                  NESTED, b'{"input_tokens": 9, "x": ' + b"[" * 500 + b"]" * 500 + b"}"])
+def test_a_huge_or_deeply_nested_key_check_answer_is_a_failed_check(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note, body):
+    code, server = _checked(owner, monkeypatch, tmp_path, (200, body))
+    shown = capsys.readouterr().err
+    assert code == 3 and "could not be checked" in shown and "approval can still be used" in shown
+    assert len(server.checks) == 1 and server.requests == [] and _approval_unused(owner, private_home_note)
+
+
+@pytest.mark.parametrize("depth", [90, 300, 600, 900, 5000, 200_000])
+@pytest.mark.parametrize("status", [200, 400, 500])
+def test_a_deeply_nested_paid_answer_is_booked_and_never_breaks_the_run(owner, api, live_flag, depth, status):
+    nest = b"[" * depth + b"]" * depth
+    good = json.dumps(message([tool_use("deep")])).encode()
+    server = api([(status, {}, good.replace(b'["ArrowUp"]', nest)), (200, {}, message([tool_use("next")]))])
+    session, gateway, _, records = build(owner, server)
+    if status == 400:
+        with pytest.raises(mg.GatewayStopped):
+            gateway.turn()
+    else:
+        assert gateway.turn()["tool_calls"][0]["id"] == "next"
+        assert Decimal(_calls(records)[0]["outcome"]["charged_usd"]) == Decimal(_calls(records)[0]["worst_case_usd"])
+    assert not session.ledger.state().open_reservations
+
+
+def test_an_absurd_token_count_is_not_a_count(owner, api, live_flag):
+    server = api([(200, {}, message([tool_use()], usage={"input_tokens": 10**40, "output_tokens": 50}))])
+    session, gateway, _, records = build(owner, server)
+    with pytest.raises(mg.GatewayStopped):
+        gateway.turn()
+    assert gateway.stop_reason == "usage_missing" and not session.ledger.state().open_reservations
+    assert Decimal(_calls(records)[0]["outcome"]["charged_usd"]) == Decimal(_calls(records)[0]["worst_case_usd"])
+
+
+def test_a_deeply_nested_authorization_is_refused(owner, live_flag):
+    owner["authorization"].write_bytes(NESTED)
+    with pytest.raises(lt.LiveGateRefused, match="not valid JSON"):
+        gate(owner)

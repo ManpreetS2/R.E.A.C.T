@@ -59,6 +59,19 @@ def usd(value: Any) -> Decimal:
     return amount.quantize(_MICRO, rounding=ROUND_CEILING)
 
 
+def _recorded(value: Any) -> Decimal:
+    """An amount as ``usd`` writes it. A correct hash chain does not make a negative or impossible one true."""
+    if not isinstance(value, str):
+        raise ValueError(f"not a recorded USD amount: {value!r}")
+    return usd(value)
+
+
+def _explained(charged: Decimal, worst: Decimal, basis: Any, detail: Any) -> bool:
+    """A call can only cost more than was reserved for it if the provider's own usage says so. Then it is booked in full."""
+    return charged <= worst or (isinstance(basis, str) and basis.startswith(("provider_usage", "model_mismatch", "above_list_price"))
+                                and isinstance(detail, dict) and isinstance(detail.get("usage"), dict))
+
+
 def money(amount: Decimal) -> str:
     """For people: ``$0.00``, ``$0.0105``. Never ``0E-9`` or a tail of zeros."""
     whole, _, cents = f"{amount:.9f}".partition(".")
@@ -172,7 +185,7 @@ class SpendLedger:
                 body = {k: v for k, v in entry.items() if k != "sha256"}
                 if entry["prev_sha256"] != tip or hashlib.sha256(_canonical(body)).hexdigest() != entry["sha256"]:
                     raise ValueError("hash chain broken")
-            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
                 # The only tolerated damage: one unterminated fragment that a later append sealed off with a marker.
                 if number == len(lines) or previous_invalid:
                     raise LedgerCorrupt(f"{self.path.name} line {number}: {exc}") from None
@@ -201,20 +214,30 @@ class SpendLedger:
             self._witness(digest, self._state(self._read()[0]).committed)
         return digest
 
+    @classmethod
+    def _state(cls, records: list[dict[str, Any]]) -> LedgerState:
+        try:
+            return cls._add_up(records)
+        except (ValueError, ArithmeticError, KeyError, TypeError, AttributeError) as exc:
+            raise LedgerCorrupt(f"an entry cannot be true ({type(exc).__name__}: {str(exc)[:200]})") from None
+
     @staticmethod
-    def _state(records: list[dict[str, Any]]) -> LedgerState:
+    def _add_up(records: list[dict[str, Any]]) -> LedgerState:
         state = LedgerState(records=len(records))
         for r in records:
             event = r["event"]
             if event == "opening_balance":
-                state.spent += Decimal(r["amount_usd"])
-                state.opening += Decimal(r["amount_usd"])
+                state.spent += _recorded(r["amount_usd"])
+                state.opening += _recorded(r["amount_usd"])
             elif event == "approval_used":
                 state.approvals_used.append(r)
             elif event == "reserve":
+                if r["reservation"] in state.open_reservations or r["reservation"] in state.settled_reservations:
+                    raise LedgerCorrupt(f"reservation {r['reservation']} made twice")
+                worst = _recorded(r["worst_case_usd"])
                 state.open_reservations[r["reservation"]] = r
-                state.reserved += Decimal(r["worst_case_usd"])
-                state.session_total[r["session"]] = state.session_total.get(r["session"], Decimal(0)) + Decimal(r["worst_case_usd"])
+                state.reserved += worst
+                state.session_total[r["session"]] = state.session_total.get(r["session"], Decimal(0)) + worst
             elif event in ("settle", "reconcile"):
                 reservation = r["reservation"]
                 opened = state.open_reservations.pop(reservation, None) or state.settled_reservations.get(reservation)
@@ -222,7 +245,11 @@ class SpendLedger:
                     raise LedgerCorrupt(f"{event} of unknown reservation {reservation}")
                 previous = Decimal(state.settled_reservations[reservation]["charged_usd"]) \
                     if reservation in state.settled_reservations else None
-                charged = Decimal(r["charged_usd"])
+                charged = _recorded(r["charged_usd"])
+                if event == "reconcile" and not r["note"].strip():
+                    raise LedgerCorrupt(f"the correction of reservation {reservation} has no note")
+                if event == "settle" and not _explained(charged, Decimal(opened["worst_case_usd"]), r["basis"], r["detail"]):
+                    raise LedgerCorrupt(f"reservation {reservation} is settled above its amount without the provider's usage")
                 if previous is None:
                     state.reserved -= Decimal(opened["worst_case_usd"])
                     state.spent += charged
@@ -309,6 +336,8 @@ class SpendLedger:
             state = self._state(records)
             if reservation not in state.open_reservations:
                 raise LedgerCorrupt(f"reservation {reservation} is not open")
+            if not _explained(amount, _recorded(state.open_reservations[reservation]["worst_case_usd"]), basis, detail):
+                raise LedgerCorrupt(f"{amount} is above reservation {reservation}, and only the provider's usage can explain that")
             self._append({"event": "settle", "reservation": reservation, "charged_usd": str(amount), "basis": basis,
                           "detail": detail or {}}, tip, torn)
 
