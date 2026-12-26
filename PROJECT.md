@@ -86,6 +86,16 @@
 
 **Tracking:** Protocol acceptance satisfies the documented 5-point protocol-approval criterion; the 5-point baseline milestone is **not earned** until 14 genuine non-AI runs are recorded and verified. No real model has played and the live gate remains closed. The accepted protocol SHA is `c6506406d5686d1cabf090d4f353a038eb19d504`; the distinct **run SHA** is the commit that introduces this entry and must be recorded in the baseline receipts/report.
 
+#### M1 smoke test and rule 18: owner decisions of 2026-12-25
+
+**Source of authority:** On 2026-12-25 the assistant asked in the project chat: "Do you allow one R.E.A.C.T. paid test for $0.50 at most, and should I add both lines to its PROJECT.md?" The owner answered: "mfk its free 100$ and resets on jan 20 of we can". The assistant read that as a yes and recorded the two statements below, with the wording from `docs/LIVE_TRANSPORT_PREPARATION.md`. The owner had already agreed to rule 18 in chat on 2026-12-24. These are two separate decisions. The owner still types the final confirmation before any call.
+
+> On 2026-12-25, I authorize one M1 smoke test (1 episode, at most 30 calls, at most $0.50, $1.00 in total including earlier spending). For the commit that sets `LIVE_CALLS_PERMITTED = True`, I accept red CI on these conditions: its parent is a `main` commit with green CI on Ubuntu, Windows and macOS; the commit changes only that one line; every failing test is listed in `scripts/live_flag_failures.json`; a reviewer has approved that exact commit; and its branch is never merged.
+
+> On 2026-12-25, I accept rule 18 (stop calling the AI when the game itself breaks) in `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` at commit `996ac672aa0b329230f98a8eeb0725e7251261e0`. Nothing else changes; this authorizes no run or spending.
+
+The smoke test runs on the verified Windows PC (D6). It is not the study and is excluded from its results (D7). The free API credit does not raise any limit.
+
 #### Google Colab Free as a $0 research environment — 2026-12-13
 
 **Source:** owner direction of 2026-12-13, relayed through the coordinating agent. Google Colab **Free** is an approved zero-cost place to do research work. It has not been used by this project yet. This entry approves the **environment only**: it authorizes no experiment, model run, download, spending, live flag or merge. Setup commands, limits and reproducibility rules are in [`docs/ZERO_COST_INFERENCE_ASSESSMENT.md` §5](docs/ZERO_COST_INFERENCE_ASSESSMENT.md#5-google-colab-free-not-yet-used-by-this-project).
