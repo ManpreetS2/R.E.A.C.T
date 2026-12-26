@@ -312,7 +312,28 @@ git status --short
 .\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization "$env:USERPROFILE\.react-secrets\authorization.json" --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl" --out runs\blind-visual\smoke-1
 ```
 
-It asks for the Console total (next section), then for the exact sentence it shows.
+First it checks, before any question and for free, that the game's browser starts, that `--out` is unused, that no other key is visible to the
+player's sandbox, and that this authorization was not used before. Then it asks for the Console total (next section), then for the exact sentence it
+shows. To stop halfway, press Ctrl+C once.
+
+How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no money):
+
+| What you see | What it means |
+| --- | --- |
+| `REFUSED: ...` | It did not start and called nothing. Correct what the line says and run step 8 again |
+| `"stop_reason": "session_over"` or `"model_call_limit"` | A complete attempt |
+| `"provider_rejected_401"` | Anthropic refused the key. Check it in the Console |
+| `"provider_rejected_402"` | No credit left on the account |
+| `"consecutive_provider_errors"` | Three failures in a row: a rate limit, an overload, or broken or missing answers |
+| `"budget_exhausted_session"` or `"budget_exhausted_cumulative"` | The next call could have passed $0.50, or $1.00 in total, so it was not made |
+| `"game_failure"` | The game broke, not the AI (rule 18) |
+| Any other `stop_reason` | A safety limit or check ended it. Report it as it is |
+| `STOPPED: ...` | The session broke off, for example by Ctrl+C. It says how much counts. A charge that is still `OPEN` counts at its worst case |
+
+**Starting again.** Everything except `REFUSED` used up this attempt. The protocol (section 8) allows at most two smoke attempts. The second
+needs a recorded technical defect, a reviewed fix and its own approval. So do step 9 and report what happened. For a second attempt do steps 1 to 8
+again with `smoke-2` instead of `smoke-1` and a new authorization file, but **the same ledger file**. The command refuses a used authorization or output
+name.
 
 **9. Close down, whatever happened.** Delete the key in the Console, then:
 
