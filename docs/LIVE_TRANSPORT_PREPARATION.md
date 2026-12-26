@@ -314,7 +314,8 @@ git status --short
 
 First it checks, before any question and for free, that the game's browser starts, that `--out` is unused, that no other key is visible to the
 player's sandbox, and that this authorization was not used before. Then it asks for the Console total (next section), then for the exact sentence it
-shows. To stop halfway, press Ctrl+C once.
+shows. Typing that sentence uses up the approval, before the first call: the ledger records it, and so does a small file in your home folder,
+`.react-live-approval-<time>.used`. Keep that file. If either cannot be written, nothing starts. To stop halfway, press Ctrl+C once.
 
 How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no money):
 
@@ -328,7 +329,7 @@ How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no mon
 | `"budget_exhausted_session"` or `"budget_exhausted_cumulative"` | The next call could have passed $0.50, or $1.00 in total, so it was not made |
 | `"game_failure"` | The game broke, not the AI (rule 18) |
 | Any other `stop_reason` | A safety limit or check ended it. Report it as it is |
-| `STOPPED: ...` | The session broke off, for example by Ctrl+C. It says how much counts. A charge that is still `OPEN` counts at its worst case |
+| `STOPPED: ...` | The session broke off, for example by Ctrl+C. It says how much counts. A charge that is still `OPEN` counts at its worst case. The approval is used, even if it says nothing was spent |
 
 **Starting again.** Everything except `REFUSED` used up this attempt. The protocol (section 8) allows at most two smoke attempts. The second
 needs a recorded technical defect, a reviewed fix and its own approval. So do step 9 and report what happened. For a second attempt do steps 1 to 8

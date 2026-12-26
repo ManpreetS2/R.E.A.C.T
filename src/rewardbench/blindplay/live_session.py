@@ -16,7 +16,6 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
@@ -89,7 +88,7 @@ def _count_missing(session: live_transport.LiveSession, *, total: Decimal, known
     stdout.flush()
     if stdin.readline().strip() != sentence:
         raise live_transport.LiveGateRefused(f"the {money(missing)} was not counted, so the session does not start")
-    charge = session.ledger.reserve(session="console-total", call=0, worst_case=missing, session_cap=cap, cumulative_cap=cap)
+    charge = session.ledger.reserve(session=spend_ledger.CONSOLE_SESSION, call=0, worst_case=missing, session_cap=cap, cumulative_cap=cap)
     session.ledger.settle(charge, charged=missing, basis="spent according to the provider's Console, typed by a person")
     stdout.write(f"Counted as charge {charge}. If that was a mistake, correct it with the reconcile command.\n\n")
 
@@ -131,15 +130,17 @@ def check_browser() -> None:
         pass
 
 
+def session_name(out: Path) -> str:
+    """The folder's real name, however the path is spelled."""
+    return Path(out).resolve().name
+
+
 def check_ready(session: live_transport.LiveSession, out: Path) -> None:
     """Everything that would stop the session at its start, before a person is asked anything."""
     refused = live_transport.LiveGateRefused
-    approved = datetime.fromisoformat(session.authorization.approved_utc)
-    state = session.ledger.state()
-    for charge in (*state.open_reservations.values(), *state.settled_reservations.values()):
-        if charge["session"] != "console-total" and datetime.fromisoformat(charge["utc"]) >= approved:
-            raise refused(f"this authorization has already been used, for session {charge['session']}. Every attempt needs its own approval: "
-                          "decide again, then write a new authorization file. Keep using the same ledger")
+    live_transport.refuse_used_approval(session)
+    if not session_name(out):
+        raise refused("--out must name a new folder")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise refused(f"{out} already holds records, which are never overwritten; give --out a new name")
     reason = isolation.supported()
@@ -158,7 +159,7 @@ def check_ready(session: live_transport.LiveSession, out: Path) -> None:
 def explain_stop(exc: BaseException, session: live_transport.LiveSession, *, out: Path, ledger_path: Path, stderr: TextIO) -> None:
     """The session broke off without its report. Say what counts and what to do, instead of a traceback."""
     stderr.write(f"\nSTOPPED: the session broke off ({type(exc).__name__}: {model_gateway.redact(exc, 300)}). No further call is made.\n"
-                 f"This attempt is over. Keep its records in {out} and report it.\n")
+                 f"This attempt is over and its approval is used: another attempt needs a new approval. Keep any records in {out} and report it.\n")
     try:
         state = session.ledger.state()
     except (spend_ledger.LedgerCorrupt, OSError) as problem:
@@ -166,6 +167,9 @@ def explain_stop(exc: BaseException, session: live_transport.LiveSession, *, out
         return
     count = len(state.open_reservations)
     stderr.write(f"Counted in total: {spend_ledger.money(state.committed)}.\n")
+    if session.transport.requests_sent == 0 and not count:
+        stderr.write("In this attempt no call was made and nothing was spent.\n")
+        return
     if count:
         stderr.write(f"{count} charge{'s are' if count > 1 else ' is'} still open: the real cost is unknown, so the worst case counts.\n")
     stderr.write("Compare with the Console a day later. This lists the charges, and can correct one:\n"
@@ -175,7 +179,7 @@ def explain_stop(exc: BaseException, session: live_transport.LiveSession, *, out
 def run_session(session: live_transport.LiveSession, *, out: Path, ledger_path: Path, player_label: str) -> dict[str, Any]:
     """One model session through the isolated host. Every session is reported, whatever happens."""
     config = session.config
-    gateway = model_gateway.VisionGateway(config, session.adapter, session.transport, session.ledger, session_id=Path(out).name)
+    gateway = model_gateway.VisionGateway(config, session.adapter, session.transport, session.ledger, session_id=session_name(out))
     manifest = host_mod.Host(host_mod.HostConfig(
         out=Path(out), mode="model", keyset=config.keyset, max_episodes=config.max_episodes,
         episode_frame_budget=config.episode_frame_budget, max_wall_seconds=config.max_wall_seconds,
@@ -214,10 +218,21 @@ def main(argv: list[str] | None = None) -> int:
         check_ready(session, args.out)
         confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
         require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
+    except KeyboardInterrupt:
+        print("\nREFUSED: stopped before the start. Nothing was sent or spent, and this approval can still be used", file=sys.stderr)
+        return 3
+    except OSError as exc:
+        print(f"REFUSED: a file could not be read or written: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 3
     except (model_gateway.LiveCallsDisabled, live_transport.LiveGateRefused, spend_ledger.LedgerCorrupt) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 3
     try:
+        try:
+            live_transport.claim_approval(session, session_name(args.out))
+        except live_transport.LiveGateRefused as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return 3
         report = run_session(session, out=args.out, ledger_path=args.ledger,
                              player_label=f"{session.authorization.model_id} (AI, authorized by {session.authorization.approved_by})")
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - the host has already recorded it and closed everything

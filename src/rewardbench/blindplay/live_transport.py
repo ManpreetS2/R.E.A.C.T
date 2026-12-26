@@ -461,7 +461,10 @@ def _open_ledger(path: Path, opening: Decimal) -> spend_ledger.SpendLedger:
     new = not Path(path).exists()
     ledger = spend_ledger.SpendLedger(path, mode=spend_ledger.MODE_LIVE)
     if new:
-        ledger.record_opening_balance(opening, "spending recorded in earlier missions, from the owner's authorization")
+        try:
+            ledger.record_opening_balance(opening, "spending recorded in earlier missions, from the owner's authorization")
+        except ValueError:
+            raise LiveGateRefused("another start is creating this ledger at the same moment; start again") from None
     state = ledger.state()
     if state.opening < opening:   # the recorded balance itself, not later charges that merely add up to as much
         raise LiveGateRefused("this ledger does not include the authorized opening balance")
@@ -526,7 +529,7 @@ def _write_ledger_note(note: Path, ledger_path: Path, tip: str, committed: Decim
 
 def _remember_ledger(ledger: spend_ledger.SpendLedger, notes: tuple[Path, ...], seen: list[str]) -> None:
     """Refuse an older copy, then keep every note at the ledger's newest entry for as long as this session runs."""
-    if not seen and ledger.state().session_total:
+    if not seen and (ledger.state().session_total or ledger.state().approvals_used):
         raise LiveGateRefused(f"{ledger.path} holds earlier spending but its note is missing ({' and '.join(map(str, notes))}), "
                               "so an older copy could not be recognised; restore the note")
 
@@ -541,6 +544,47 @@ def _remember_ledger(ledger: spend_ledger.SpendLedger, notes: tuple[Path, ...], 
         ledger.follow(witness, seen=seen)
     except spend_ledger.LedgerCorrupt as exc:
         raise LiveGateRefused(str(exc)) from None
+
+
+def _approval_marker(approved: datetime) -> Path:
+    return _home_note().with_name(f".react-live-approval-{approved.astimezone(timezone.utc):%Y%m%dT%H%M%S.%f}Z.used")
+
+
+def _used(session: str) -> LiveGateRefused:
+    return LiveGateRefused(f"this authorization has already been used, for session {session}. Every attempt needs its own approval: "
+                           "decide again, then write a new authorization file. Keep using the same ledger")
+
+
+def refuse_used_approval(session: LiveSession) -> None:
+    """An early answer, before a person is asked anything. ``claim_approval`` is what decides."""
+    approved = _utc(session.authorization.approved_utc, "approved_utc")
+    used_by = session.ledger.state().used_by(approved)
+    if used_by is not None:
+        raise _used(used_by)
+    if os.path.lexists(_approval_marker(approved)):
+        raise _used("(see the ledger)")
+
+
+def claim_approval(session: LiveSession, session_id: str) -> None:
+    """Use up this approval, whatever happens next. Refuses unless this start is the only one that ever got it, on record.
+
+    The ledger entry is written under the ledger's lock. The marker in the home folder is created exclusively by the operating
+    system, so a second copy of the ledger cannot renew an approval either."""
+    approved = _utc(session.authorization.approved_utc, "approved_utc")
+    marker = _approval_marker(approved)
+    try:
+        session.ledger.claim(approved, session=session_id)
+        with open(marker, "x", encoding="utf-8") as f:
+            f.write(json.dumps({"session": session_id, "ledger": str(session.ledger.path)}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except spend_ledger.ApprovalUsed as exc:
+        raise _used(str(exc)) from None
+    except FileExistsError:
+        raise _used("(see the ledger)") from None
+    except (OSError, spend_ledger.LedgerCorrupt) as exc:
+        raise LiveGateRefused(f"cannot record that this approval is used, so nothing was started or spent ({type(exc).__name__}: {exc}). "
+                              "If the next start says it was already used, it needs a new approval") from None
 
 
 def open_known_ledger(ledger_path: Path) -> spend_ledger.SpendLedger:
