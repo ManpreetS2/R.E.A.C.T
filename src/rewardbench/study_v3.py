@@ -496,11 +496,28 @@ def read_arm(database: Path) -> dict[str, Any]:
             "timeouts": sum(bool(e["truncated"]) for e in rows),
             "gentle": sum(1 for e in rows if e["success"] and json.loads(e["metrics_json"]).get("vertical_speed", 1) < 0.075),
             "episodes": len(rows)})
-    return {"experiment_id": exp["experiment_id"], "condition": exp["feedback_condition"], "status": exp["status"],
+    return {"file": Path(database).name, "experiment_id": exp["experiment_id"], "condition": exp["feedback_condition"],
+            "status": exp["status"],
             "block": meta.get("block"), "start": (meta.get("initial_controller") or {}).get("label"),
             "tier": meta.get("tier"), "cost_usd": float(cost), "revisions": revisions,
             "episodes_per_revision": config.get("episodes_per_revision", study.EPISODES_PER_REVISION),
             "provider_errors": provider_errors}
+
+
+def _short_flights(arm: Mapping[str, Any]) -> list[str]:
+    """Valid revisions with fewer recorded flights than planned."""
+    planned = arm["episodes_per_revision"]
+    return [f"{arm['condition']} revision {r['revision']}: {r['episodes']}/{planned}"
+            for r in arm["revisions"] if r["valid"] and r["episodes"] < planned]
+
+
+def _stopped_early(arm: Mapping[str, Any]) -> str | None:
+    """How far an arm got that "stopped early" (docs/STUDY_V3_PROTOCOL.md, exclusions), or None if it finished."""
+    revs = arm["revisions"]
+    if len(revs) != NUM_REVISIONS:
+        return f"{arm['condition']} {len(revs)}/{NUM_REVISIONS}"
+    short = _short_flights(arm) if arm["status"] != "completed" else []
+    return f"{arm['condition']} {arm['status']}, flights missing ({'; '.join(short)})" if short else None
 
 
 def arm_outcomes(arm: Mapping[str, Any], directions: Mapping[str, int], num_revisions: int = NUM_REVISIONS) -> dict[str, Any]:
@@ -511,8 +528,7 @@ def arm_outcomes(arm: Mapping[str, Any], directions: Mapping[str, int], num_revi
     final = valid[-1]  # last valid selected controller (the start if no paid proposal was valid)
     first_edit = next((r for r in paid if r["valid"]), None)
     return {
-        # a mean over fewer flights than planned is not comparable with the start's
-        "complete": len(revs) == num_revisions and all(r["episodes"] == arm["episodes_per_revision"] for r in revs if r["valid"]),
+        "complete": len(revs) == num_revisions,
         "start_reward": start["mean_reward"],
         "rewards": [r["mean_reward"] for r in revs],
         "valid_paid": sum(r["valid"] for r in paid), "paid": len(paid),
@@ -535,46 +551,52 @@ def analyze(out: Path, *, starts: Mapping[str, Any] | None = None, search: Mappi
         search = json.loads(SEARCH_FILE.read_text(encoding="utf-8"))
     arms = [read_arm(p) for p in sorted(Path(out).glob("*.sqlite"))]
     result: dict[str, Any] = {"blocks": {}, "excluded_blocks": {}}
+    study_tier = any(arm["tier"] == "study" for arm in arms)
     counted = arms
-    if any(arm["tier"] == "study" for arm in arms):   # pilot and study blocks can have the same name
+    if study_tier:   # pilot and study blocks can have the same name
         counted = [arm for arm in arms if arm["tier"] != "pilot"]
         for block in sorted({arm["block"] for arm in arms if arm["tier"] == "pilot"}):
-            result["excluded_blocks"][f"{block} (pilot)"] = "pilot blocks are excluded from the study analysis"
+            result["excluded_blocks"][f"{block} (pilot)"] = f"pilot blocks are excluded from the study analysis ({PROTOCOL_DOC})"
     grouped: dict[str, dict[str, Any]] = {}
-    copies: dict[str, dict[str, int]] = {}
     for arm in counted:
-        grouped.setdefault(arm["block"], {})[arm["condition"]] = arm
-        seen = copies.setdefault(arm["block"], {})
-        seen[arm["condition"]] = seen.get(arm["condition"], 0) + 1
+        members = grouped.setdefault(arm["block"], {})
+        if arm["condition"] in members:   # no listed exclusion, and choosing one would be a guess
+            raise ConfigError(f"two databases for one arm ({arm['block']}, {arm['condition']}): "
+                              f"{members[arm['condition']]['file']} and {arm['file']}; keep only the original in {out}")
+        members[arm["condition"]] = arm
+    # The only exclusions are the ones in docs/STUDY_V3_PROTOCOL.md. A case it does not settle is reported
+    # (not_settled_by_protocol) or stops the analysis; it never drops a block.
+    g1_not_met: list[str] = []
+    unsettled: list[str] = []
     for block, members in sorted(grouped.items()):
-        twice = [f"{n} databases for {c}" for c, n in sorted(copies[block].items()) if n > 1]
-        if twice:
-            result["excluded_blocks"][block] = "ambiguous: " + ", ".join(twice)
-            continue
         start = next(iter(members.values()))["start"]
         directions = starts["starts"][start]["helpful_direction"]
         if set(members) != set(CONDITIONS):
             result["excluded_blocks"][block] = f"arms present: {sorted(members)}"
             continue
+        stopped = [text for c in CONDITIONS if (text := _stopped_early(members[c]))]
+        if stopped:
+            result["excluded_blocks"][block] = "incomplete: " + ", ".join(stopped)
+            continue
+        for c in CONDITIONS:
+            for revision in members[c]["revisions"]:
+                if revision["valid"] and revision["mean_reward"] is None:
+                    raise ConfigError(f"{members[c]['file']} finished, but revision {revision['revision']} has no recorded "
+                                      f"flight; {PROTOCOL_DOC} does not say how to count it")
         failed = [f"{c} {members[c]['provider_errors']}" for c in CONDITIONS if members[c]["provider_errors"]]
-        if failed:
+        if failed and study_tier:   # an exclusion of the study tier; in the pilot it means G1 is not met
             result["excluded_blocks"][block] = "hit a provider error: " + ", ".join(failed)
             continue
-        unusable = [c for c in CONDITIONS if not members[c]["revisions"] or members[c]["revisions"][0]["revision"] != 0
-                    or members[c]["revisions"][0]["mean_reward"] is None]
-        if unusable:
-            result["excluded_blocks"][block] = "incomplete: no usable revision 0 in " + ", ".join(unusable)
-            continue
+        if failed:
+            g1_not_met.append(f"{block} hit a provider error: " + ", ".join(failed))
+        short = [text for c in CONDITIONS for text in _short_flights(members[c])]
+        if short:
+            unsettled.append(f"{block} finished with flights missing: " + ", ".join(short))
         outcomes = {c: arm_outcomes(members[c], directions) for c in CONDITIONS}
         starts_seen = {json.dumps(members[c]["revisions"][0]["controller"], sort_keys=True) for c in CONDITIONS}
         start_rewards = {round(outcomes[c]["start_reward"], 9) for c in CONDITIONS}
         if len(starts_seen) != 1 or len(start_rewards) != 1:
             result["excluded_blocks"][block] = "arms do not share an identical revision 0 (controller or flights)"
-            continue
-        if not all(o["complete"] for o in outcomes.values()):
-            result["excluded_blocks"][block] = "incomplete: " + ", ".join(
-                f"{c} {len(members[c]['revisions'])}/{NUM_REVISIONS}" + ("" if outcomes[c]["complete"] or len(members[c]["revisions"]) != NUM_REVISIONS
-                                                                     else " (flights missing)") for c in CONDITIONS)
             continue
         entry = {"start": start, "type": starts["starts"][start]["type"], "arms": outcomes,
                  "contrast_vs_no_feedback": {c: outcomes[c]["delta_final"] - outcomes["no_feedback"]["delta_final"]
@@ -582,13 +604,22 @@ def analyze(out: Path, *, starts: Mapping[str, Any] | None = None, search: Mappi
         if search and start in search.get("starts", {}):
             entry["random_search"] = {k: search["starts"][start][f"{k}_summary"] for k in ("hill_climb", "random_walk")}
         result["blocks"][block] = entry
-    result["summary"] = _summarize(result["blocks"], counted)
+    if study_tier:
+        g1_not_met.append("study-tier databases are present: this is not a pilot analysis")
+    else:
+        planned = [f"{start}-r{replicate}" for start, replicate in blocks("pilot", starts)]
+        g1_not_met += [f"{block} excluded: {why}" for block, why in result["excluded_blocks"].items()]
+        g1_not_met += [f"{block} missing" for block in planned if block not in grouped]
+    result["summary"] = _summarize(result["blocks"], counted, g1_not_met + unsettled)
+    if unsettled:
+        result["summary"]["not_settled_by_protocol"] = unsettled
     if any(r["provider"] == "mock" for arm in arms for r in arm["revisions"]):
         result["summary"] = {"warning": "SCRIPTED MOCK DATA - NOT A MODEL RESULT", **result["summary"]}
     return result
 
 
-def _summarize(blocks_: Mapping[str, Any], arms: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _summarize(blocks_: Mapping[str, Any], arms: Sequence[Mapping[str, Any]],
+               g1_not_met: Sequence[str] = ()) -> dict[str, Any]:
     paid = sum(o["paid"] for b in blocks_.values() for o in b["arms"].values())
     valid = sum(o["valid_paid"] for b in blocks_.values() for o in b["arms"].values())
     summary: dict[str, Any] = {"complete_blocks": len(blocks_), "paid_proposals": paid, "valid_paid": valid,
@@ -614,12 +645,16 @@ def _summarize(blocks_: Mapping[str, Any], arms: Sequence[Mapping[str, Any]]) ->
         summary["contrasts"][f"{c}_minus_no_feedback"] = {
             "mean_delta_difference": _mean_or_none(diffs), "ci95": t_interval(diffs), "n": len(diffs),
             "mean_alignment_difference": _mean_or_none(align)}
-    summary["pilot_go"] = pilot_go(summary)
+    summary["pilot_go"] = pilot_go(summary, g1_not_met)
     return summary
 
 
-def pilot_go(summary: Mapping[str, Any]) -> dict[str, Any]:
-    """The predeclared pilot rule (docs/STUDY_V3_PROTOCOL.md): G1 engineering and G2 signal."""
+def pilot_go(summary: Mapping[str, Any], g1_not_met: Sequence[str] = ()) -> dict[str, Any]:
+    """The predeclared pilot rule (docs/STUDY_V3_PROTOCOL.md): G1 engineering and G2 signal.
+
+    G1 also needs both planned blocks complete and no billed failures: ``g1_not_met`` names what is wrong,
+    and with any entry there is never a GO.
+    """
     g1 = summary["valid_fraction"] is not None and summary["valid_fraction"] >= 0.9
     signals = {}
     for c in CONDITIONS[1:]:
@@ -627,8 +662,9 @@ def pilot_go(summary: Mapping[str, Any]) -> dict[str, Any]:
         delta = contrast["mean_delta_difference"]
         align = contrast["mean_alignment_difference"]
         signals[c] = (delta is not None and delta >= 10.0) or (align is not None and align >= 0.25)
-    return {"G1_valid_fraction_at_least_0.9": g1, "G2_signal_by_arm": signals,
-            "go_to_study_tier": bool(g1 and any(signals.values()))}
+    rule = {"G1_valid_fraction_at_least_0.9": g1, "G2_signal_by_arm": signals,
+            "go_to_study_tier": bool(g1 and not g1_not_met and any(signals.values()))}
+    return {**rule, "G1_not_met": list(g1_not_met)} if g1_not_met else rule
 
 
 # ---------------------------------------------------------------- rehearsal (scripted mock, free)

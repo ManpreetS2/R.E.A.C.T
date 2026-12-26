@@ -312,19 +312,12 @@ def finished(block):
 def _excluded(out: Path) -> str:
     result = study_v3.analyze(out, search={})
     assert result["blocks"] == {} and result["summary"]["complete_blocks"] == 0
+    assert not result["summary"]["pilot_go"]["go_to_study_tier"]
     return result["excluded_blocks"]["crash1-r1"]
 
 
-def test_a_revision_with_missing_flights_makes_the_block_incomplete(finished) -> None:
-    """A mean over fewer seeds is not comparable with the start's."""
-    arms, out = finished
-    _change(arms[1].database, "DELETE FROM episodes WHERE revision_index = 3 AND seed = 0")
-    assert "incomplete" in _excluded(out)
-
-
-def test_a_block_that_hit_a_provider_error_is_excluded(finished) -> None:
-    arms, out = finished
-    with closing(sqlite3.connect(arms[1].database)) as db:
+def _provider_error(database: Path) -> None:
+    with closing(sqlite3.connect(database)) as db:
         exp, session = db.execute("SELECT experiment_id, session_id FROM attempts ORDER BY revision_index DESC").fetchone()
         columns = {r[1]: r for r in db.execute("PRAGMA table_info(errors)")}
         values = {"experiment_id": exp, "session_id": session, "phase": "model", "message": "HTTP 500", "revision_index": 2}
@@ -333,7 +326,119 @@ def test_a_block_that_hit_a_provider_error_is_excluded(finished) -> None:
                 values[name] = 0 if "INT" in info[2].upper() else "x"
         db.execute(f"INSERT INTO errors ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
         db.commit()
+
+
+def _study_tier(arms) -> None:
+    for arm in arms:
+        _change(arm.database, "UPDATE experiments SET config_json = replace(config_json, '\"tier\":\"pilot\"', '\"tier\":\"study\"')")
+
+
+def _second_block(arms) -> list[Path]:
+    """The other planned pilot block, made up from copies of the finished one."""
+    start = next(k for k, v in study_v3.load_starts()["starts"].items() if v["type"] == "timeout")
+    copies = []
+    for arm in arms:
+        copy = arm.database.with_name("timeout-" + arm.database.name)
+        shutil.copy(arm.database, copy)
+        with closing(sqlite3.connect(copy)) as db:
+            config = json.loads(db.execute("SELECT config_json FROM experiments").fetchone()[0])
+            config["metadata"]["block"] = "timeout1-r1"
+            config["metadata"]["initial_controller"]["label"] = start
+            db.execute("UPDATE experiments SET config_json = ?", (json.dumps(config, separators=(",", ":")),))
+            db.commit()
+        copies.append(copy)
+    return copies
+
+
+@pytest.fixture
+def signal(monkeypatch):
+    """G2 always shows a signal, so only G1 can stop the GO."""
+    original = study_v3.pilot_go
+
+    def with_signal(summary, *reasons):
+        contrasts = {k: {**v, "mean_delta_difference": 50.0} for k, v in summary["contrasts"].items()}
+        return original({**summary, "contrasts": contrasts}, *reasons)
+
+    monkeypatch.setattr(study_v3, "pilot_go", with_signal)
+
+
+def _go(out: Path) -> dict:
+    return study_v3.analyze(out, search={})["summary"]["pilot_go"]
+
+
+def test_a_clean_pilot_can_go(finished, signal) -> None:
+    arms, out = finished
+    _second_block(arms)
+    go = _go(out)
+    assert go["go_to_study_tier"]
+    assert set(go) == {"G1_valid_fraction_at_least_0.9", "G2_signal_by_arm", "go_to_study_tier"}
+
+
+def test_never_go_when_a_planned_pilot_block_is_missing(finished, signal) -> None:
+    go = _go(finished[1])
+    assert not go["go_to_study_tier"]
+    assert "timeout1-r1" in " ".join(go["G1_not_met"])
+
+
+def test_never_go_when_a_planned_pilot_block_is_excluded(finished, signal) -> None:
+    arms, out = finished
+    copies = _second_block(arms)
+    _change(copies[1], "DELETE FROM attempts WHERE revision_index = 3")
+    go = _go(out)
+    assert not go["go_to_study_tier"]
+    assert "timeout1-r1" in " ".join(go["G1_not_met"])
+
+
+def test_a_bad_pilot_block_is_never_dropped_into_a_go(finished, signal) -> None:
+    """One good block, one with only invalid paid proposals and a provider error: valid 0.5, no GO."""
+    arms, out = finished
+    for copy in _second_block(arms):
+        _change(copy, "UPDATE attempts SET valid = 0 WHERE revision_index > 0")
+        _change(copy, "DELETE FROM episodes WHERE revision_index > 0")
+        _provider_error(copy)
+    result = study_v3.analyze(out, search={})
+    assert result["summary"]["valid_fraction"] == 0.5
+    assert not result["summary"]["pilot_go"]["go_to_study_tier"]
+    assert "provider error" in " ".join(result["summary"]["pilot_go"]["G1_not_met"])
+
+
+def test_a_provider_error_alone_stops_the_pilot_go(finished, signal) -> None:
+    arms, out = finished
+    _provider_error(_second_block(arms)[1])
+    assert not _go(out)["go_to_study_tier"]
+
+
+def test_a_study_block_that_hit_a_provider_error_is_excluded(finished) -> None:
+    """docs/STUDY_V3_PROTOCOL.md, study tier rules."""
+    arms, out = finished
+    _provider_error(arms[1].database)
+    _study_tier(arms)
     assert "provider error" in _excluded(out)
+
+
+def test_an_arm_that_stopped_early_makes_the_block_incomplete(finished) -> None:
+    arms, out = finished
+    _change(arms[1].database, "DELETE FROM episodes WHERE revision_index = 3 AND seed = 0")
+    _change(arms[1].database, "UPDATE experiments SET status = 'interrupted'")
+    assert "incomplete" in _excluded(out)
+
+
+def test_a_finished_arm_with_missing_flights_is_reported_not_excluded(finished, signal) -> None:
+    """The protocol excludes arms that "stopped early"; this one did not, so no rule is invented."""
+    arms, out = finished
+    _second_block(arms)
+    _change(arms[1].database, "DELETE FROM episodes WHERE revision_index = 3 AND seed = 0")
+    result = study_v3.analyze(out, search={})
+    assert list(result["blocks"]) == ["crash1-r1", "timeout1-r1"] and result["excluded_blocks"] == {}
+    assert "crash1-r1" in " ".join(result["summary"]["not_settled_by_protocol"])
+    assert not result["summary"]["pilot_go"]["go_to_study_tier"]
+
+
+def test_a_finished_arm_without_any_start_flight_stops_with_an_error(finished) -> None:
+    arms, out = finished
+    _change(arms[1].database, "DELETE FROM episodes WHERE revision_index = 0")
+    with pytest.raises(ConfigError, match="revision 0"):
+        study_v3.analyze(out, search={})
 
 
 def test_an_empty_arm_is_reported_and_does_not_stop_the_analysis(finished) -> None:
@@ -342,10 +447,19 @@ def test_an_empty_arm_is_reported_and_does_not_stop_the_analysis(finished) -> No
     assert "incomplete" in _excluded(out)
 
 
-def test_two_databases_for_one_arm_are_never_silently_reduced_to_one(finished) -> None:
+def test_two_databases_for_one_arm_stop_with_an_error(finished) -> None:
     arms, out = finished
     shutil.copy(arms[1].database, arms[1].database.with_name("copy.sqlite"))
-    assert "2 databases" in _excluded(out)
+    with pytest.raises(ConfigError, match="copy.sqlite"):
+        study_v3.analyze(out, search={})
+
+
+def test_the_recorded_pilot_summary_is_unchanged() -> None:
+    recorded = json.loads((study_v3.CONFIG_DIR.parents[1] / "docs/assets/study-v3/pilot_results.json").read_text(encoding="utf-8"))
+    arms = [{"cost_usd": o["cost_usd"], "tier": "pilot"} for b in recorded["blocks"].values() for o in b["arms"].values()]
+    summary = study_v3._summarize(recorded["blocks"], arms)
+    assert set(summary) == set(recorded["summary"]) and summary["pilot_go"] == recorded["summary"]["pilot_go"]
+    assert summary["valid_fraction"] == recorded["summary"]["valid_fraction"]
 
 
 def test_scripted_mock_data_is_labelled(finished, tmp_path: Path) -> None:
