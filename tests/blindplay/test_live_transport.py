@@ -33,6 +33,7 @@ FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE-not-a-real-key"
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
 COMMIT = "a" * 40
 CLEAN = lambda: {"commit": COMMIT, "dirty": False}  # noqa: E731
+CHECK_BROWSER = getattr(live_session, "check_browser", None)
 
 
 @pytest.fixture(autouse=True)
@@ -894,6 +895,7 @@ def _screen_only_host(monkeypatch, game):
     """The real host broker and the real player loop, with a fake referee and no sandbox, so this runs on every platform."""
     monkeypatch.setattr(host_mod.isolation, "supported", lambda: None)
     monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: [])
+    monkeypatch.setattr(live_session, "check_browser", lambda: None, raising=False)
 
     def run(self):
         self.started = "test"
@@ -1199,3 +1201,87 @@ def test_a_damaged_ledger_is_refused_by_the_command_without_a_traceback(monkeypa
     monkeypatch.setattr(lt, "open_gate", lambda **kwargs: (_ for _ in ()).throw(sl.LedgerCorrupt("line 2 is damaged")))
     assert live_session.main(["run", "--authorization", "a", "--credential", "c", "--ledger", "l", "--out", str(tmp_path / "o")]) == 3
     assert "line 2 is damaged" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- M1 rehearsal: every way the owner's command can end early
+SENTENCE = "SPEND UP TO 0.50 USD ON claude-haiku-5-5\n"
+
+
+def _command(owner, monkeypatch, out, *, script=(), api=None, typed="0\n" + SENTENCE, approved=None):
+    """The owner's ``run`` command with their own files, a mock API and no sandbox. Returns the exit code and the API."""
+    server = api(script)
+    if approved is not None:
+        owner["authorization"].write_text(json.dumps(authorization(approved_utc=approved)), encoding="utf-8")
+    real = lt.open_gate
+    monkeypatch.setattr(lt, "open_gate", lambda **paths: real(**paths, connection_factory=server.connection, state=CLEAN, now=lambda: NOW))
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal(typed))
+    try:
+        code = live_session.main(["run", "--authorization", str(owner["authorization"]), "--credential", str(owner["credential"]),
+                                  "--ledger", str(owner["ledger"]), "--out", str(out)])
+    finally:
+        monkeypatch.setattr(lt, "open_gate", real)
+    return code, server
+
+
+def _refused_before_the_questions(capsys, code, server, why):
+    shown = capsys.readouterr()
+    assert code == 3 and server.requests == [] and why in shown.err and "Console" not in shown.out, shown
+
+
+def test_a_used_output_folder_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    (tmp_path / "smoke-1").mkdir()
+    (tmp_path / "smoke-1" / "host_session.json").write_text("{}", encoding="utf-8")
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    _refused_before_the_questions(capsys, code, server, "already holds records")
+
+
+def test_a_credential_the_sandbox_could_read_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: ["OPENAI_API_KEY"])
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "OPENAI_API_KEY")
+
+
+def test_a_missing_browser_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    from rewardbench.blindplay import referee
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_browser", CHECK_BROWSER)
+    monkeypatch.setattr(referee.Referee, "start", lambda self: (_ for _ in ()).throw(RuntimeError("Executable doesn't exist")))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "playwright install chromium")
+
+
+def test_one_authorization_allows_one_attempt(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """Protocol: a separate approval for every attempt."""
+    _screen_only_host(monkeypatch, Game())
+    rejected = [(401, {}, api_error("authentication_error", "x"))]
+    before = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc))
+    assert _command(owner, monkeypatch, tmp_path / "smoke-1", api=api, script=rejected, approved=before)[0] == 0
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+    after = datetime.now(timezone.utc)
+    monkeypatch.setitem(globals(), "NOW", after + timedelta(seconds=1))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api, script=rejected, approved=after.isoformat())
+    assert code == 0 and len(server.requests) == 1, "a fresh approval starts again with the same ledger"
+
+
+@pytest.mark.parametrize("broken", [KeyboardInterrupt(), RuntimeError(f"referee closed its output {FAKE_KEY}")])
+def test_a_session_that_breaks_off_says_what_counts_and_what_to_do(owner, api, live_flag, monkeypatch, tmp_path, capsys, broken):
+    _screen_only_host(monkeypatch, Game())
+
+    def send(self, wire):
+        raise broken
+
+    if isinstance(broken, KeyboardInterrupt):
+        monkeypatch.setattr(mg.VisionGateway, "_send", send)      # Ctrl+C while waiting for an answer
+    else:
+        monkeypatch.setattr(host_mod.Host, "run", lambda self: (_ for _ in ()).throw(broken))
+    code, _ = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 4 and "STOPPED" in shown and type(broken).__name__ in shown and str(tmp_path / "smoke-1") in shown
+    assert "Counted in total" in shown and "reconcile" in shown and FAKE_KEY not in shown
+    assert ("1 charge is still open" in shown) is isinstance(broken, KeyboardInterrupt)

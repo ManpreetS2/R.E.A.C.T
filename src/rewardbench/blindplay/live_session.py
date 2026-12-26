@@ -16,11 +16,12 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
 
-from rewardbench.blindplay import host as host_mod, live_transport, model_gateway, offline_demo, spend_ledger
+from rewardbench.blindplay import host as host_mod, isolation, live_transport, model_gateway, offline_demo, referee, spend_ledger
 
 
 def template() -> dict[str, Any]:
@@ -125,6 +126,52 @@ def reconcile(ledger_path: Path, charge: str | None, amount: str | None, note: s
     stdout.write(f"Done. Counted in total now: {money(ledger.state().committed)}\n")
 
 
+def check_browser() -> None:
+    with referee.Referee():
+        pass
+
+
+def check_ready(session: live_transport.LiveSession, out: Path) -> None:
+    """Everything that would stop the session at its start, before a person is asked anything."""
+    refused = live_transport.LiveGateRefused
+    approved = datetime.fromisoformat(session.authorization.approved_utc)
+    state = session.ledger.state()
+    for charge in (*state.open_reservations.values(), *state.settled_reservations.values()):
+        if charge["session"] != "console-total" and datetime.fromisoformat(charge["utc"]) >= approved:
+            raise refused(f"this authorization has already been used, for session {charge['session']}. Every attempt needs its own approval: "
+                          "decide again, then write a new authorization file. Keep using the same ledger")
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise refused(f"{out} already holds records, which are never overwritten; give --out a new name")
+    reason = isolation.supported()
+    if reason:
+        raise refused(reason)
+    exposed = isolation.exposed_user_environment_secrets()
+    if exposed:
+        raise refused(f"the player's sandbox could read these user environment variables, which look like credentials: {exposed}. Remove them "
+                      "(Windows Settings, \"Edit environment variables for your account\"), then open a new PowerShell window")
+    try:
+        check_browser()
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the game cannot be shown
+        raise refused(f"the game's browser does not start ({type(exc).__name__}). Install it with: python -m playwright install chromium") from None
+
+
+def explain_stop(exc: BaseException, session: live_transport.LiveSession, *, out: Path, ledger_path: Path, stderr: TextIO) -> None:
+    """The session broke off without its report. Say what counts and what to do, instead of a traceback."""
+    stderr.write(f"\nSTOPPED: the session broke off ({type(exc).__name__}: {model_gateway.redact(exc, 300)}). No further call is made.\n"
+                 f"This attempt is over. Keep its records in {out} and report it.\n")
+    try:
+        state = session.ledger.state()
+    except (spend_ledger.LedgerCorrupt, OSError) as problem:
+        stderr.write(f"The ledger cannot be read: {problem}\n")
+        return
+    count = len(state.open_reservations)
+    stderr.write(f"Counted in total: {spend_ledger.money(state.committed)}.\n")
+    if count:
+        stderr.write(f"{count} charge{'s are' if count > 1 else ' is'} still open: the real cost is unknown, so the worst case counts.\n")
+    stderr.write("Compare with the Console a day later. This lists the charges, and can correct one:\n"
+                 f"  python -m rewardbench.blindplay.live_session reconcile --ledger \"{ledger_path}\"\n")
+
+
 def run_session(session: live_transport.LiveSession, *, out: Path, ledger_path: Path, player_label: str) -> dict[str, Any]:
     """One model session through the isolated host. Every session is reported, whatever happens."""
     config = session.config
@@ -164,13 +211,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         session = live_transport.open_gate(authorization_path=args.authorization, credential_path=args.credential, ledger_path=args.ledger)
+        check_ready(session, args.out)
         confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
         require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
     except (model_gateway.LiveCallsDisabled, live_transport.LiveGateRefused, spend_ledger.LedgerCorrupt) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 3
-    report = run_session(session, out=args.out, ledger_path=args.ledger,
-                         player_label=f"{session.authorization.model_id} (AI, authorized by {session.authorization.approved_by})")
+    try:
+        report = run_session(session, out=args.out, ledger_path=args.ledger,
+                             player_label=f"{session.authorization.model_id} (AI, authorized by {session.authorization.approved_by})")
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - the host has already recorded it and closed everything
+        explain_stop(exc, session, out=args.out, ledger_path=args.ledger, stderr=sys.stderr)
+        return 4
     print(json.dumps(report, indent=2, default=str))
     return 0
 
