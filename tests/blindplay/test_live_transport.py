@@ -37,6 +37,7 @@ COMMIT = "a" * 40
 CLEAN = lambda: {"commit": COMMIT, "dirty": False}  # noqa: E731
 CHECK_BROWSER = getattr(live_session, "check_browser", None)
 CHECK_SANDBOX = getattr(live_session, "check_sandbox", None)
+REAL_PLATFORM = getattr(lt, "_platform", lambda: sys.platform)      # before conftest.py replaces them for the other tests
 
 
 @pytest.fixture(autouse=True)
@@ -1304,6 +1305,7 @@ base, name, other = Path({base!r}), sys.argv[1], sys.argv[2]
 patch = pytest.MonkeyPatch()
 patch.setattr(t.mg, "LIVE_CALLS_PERMITTED", True)
 patch.setattr(t.lt, "_home_note", lambda: base / "home-note.json")
+patch.setattr(t.lt, "_platform", lambda: "win32")
 t._screen_only_host(patch, t.Game())
 servers = []
 
@@ -1494,3 +1496,94 @@ def test_the_mac_key_steps_make_a_file_the_gate_accepts(tmp_path):
     key = tmp_path / ".react-secrets" / "anthropic-smoke.key"
     assert key.stat().st_mode & 0o777 == 0o600 and key.parent.stat().st_mode & 0o777 == 0o700, shell.stderr
     assert lt.read_credential(key).header() == f"Bearer {FAKE_KEY}" and FAKE_KEY not in shell.stdout + shell.stderr
+
+
+# ---------------------------------------------------------------- only Windows, until the owner decides otherwise in PROJECT.md
+def _mac_wording() -> str:
+    """The proposed decision, as a reader of the document would copy it."""
+    guide = (PACKAGE.parents[2] / "docs" / "LIVE_TRANSPORT_PREPARATION.md").read_text(encoding="utf-8")
+    quote = guide.split("### The same steps on a Mac")[1].split("Proposed wording:")[1].split("**What a Mac run shows")[0]
+    return quote.strip() + "\n"
+
+
+def _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, why):
+    """``run`` stops with nothing asked, read, claimed or written."""
+    monkeypatch.setattr(lt, "read_credential", lambda path: pytest.fail("the key was read"))
+    monkeypatch.setattr(lt, "claim_approval", lambda *a, **k: pytest.fail("the approval was used"))
+    before = sorted(tmp_path.rglob("*"))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, why)
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+def test_run_on_this_very_system_is_refused_unless_it_is_windows(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lt, "_platform", REAL_PLATFORM, raising=False)
+    if sys.platform == "win32":
+        assert gate(owner).authorization.git_commit == COMMIT
+    else:
+        _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+@pytest.mark.parametrize("system", ["linux", "darwin", "cygwin", "freebsd14", "", "Windows"])
+def test_run_is_refused_on_anything_but_windows(owner, api, live_flag, monkeypatch, tmp_path, capsys, system):
+    monkeypatch.setattr(lt, "_platform", lambda: system, raising=False)
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: "# R.E.A.C.T.\n", raising=False)
+    _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+@pytest.mark.parametrize("system", ["linux", "cygwin"])
+def test_the_mac_decision_opens_no_other_system(owner, api, live_flag, monkeypatch, tmp_path, capsys, system):
+    monkeypatch.setattr(lt, "_platform", lambda: system, raising=False)
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: _mac_wording().replace("YYYY-MM-DD", "2026-10-30"), raising=False)
+    _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+@pytest.mark.parametrize("change", [
+    lambda text: text,                                                              # the undated proposal
+    lambda text: text.replace("YYYY-MM-DD", "2026-13-40"),
+    lambda text: text.replace("YYYY-MM-DD", "2027-10-30"),                          # not made yet
+    lambda text: text.replace("YYYY-MM-DD", "2026-10-30").replace("$1.00", "$5.00"),
+    lambda text: text.replace("YYYY-MM-DD", "2026-10-30").replace("> On ", "> Rejected: On "),
+    lambda text: text.replace("YYYY-MM-DD", "2026-10-30").split("It stays excluded")[0],
+    lambda text: None,                                                              # PROJECT.md cannot be read
+])
+def test_a_mac_needs_the_exact_dated_decision(owner, api, live_flag, monkeypatch, tmp_path, capsys, change):
+    monkeypatch.setattr(lt, "_platform", lambda: "darwin", raising=False)
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: change(_mac_wording()), raising=False)
+    _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+def test_the_dated_decision_opens_the_mac_for_the_smoke_test_only(owner, live_flag, monkeypatch):
+    asked = []
+    text = "# R.E.A.C.T.\n\nOwner:\n\n" + _mac_wording().replace("YYYY-MM-DD", "2026-10-29") + "\n## Next\n"
+    monkeypatch.setattr(lt, "_platform", lambda: "darwin")
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: asked.append(commit) or text)
+    assert gate(owner).authorization.git_commit == COMMIT and asked == [COMMIT]
+    larger = authorization(max_episodes=10, max_model_calls=150)
+    owner["authorization"].write_text(json.dumps(larger), encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match="smoke test"):
+        gate(owner)
+
+
+def test_the_decision_counts_only_once_it_is_in_the_authorized_commit(monkeypatch, tmp_path):
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+                              cwd=tmp_path, check=True, capture_output=True, text=True).stdout.strip()
+
+    monkeypatch.setattr(lt, "REPOSITORY", tmp_path)
+    decided = _mac_wording().replace("YYYY-MM-DD", "2026-10-29")
+    git("init", "-q")
+    (tmp_path / "PROJECT.md").write_text("# Project\n", encoding="utf-8")
+    git("add", "PROJECT.md")
+    git("commit", "-qm", "one")
+    first = git("rev-parse", "HEAD")
+    (tmp_path / "PROJECT.md").write_text("# Project\n\n" + decided, encoding="utf-8")
+    assert not lt._mac_decided(lt._committed_project_file(first), NOW)
+    git("commit", "-qam", "two")
+    assert not lt._mac_decided(lt._committed_project_file(first), NOW)
+    assert lt._mac_decided(lt._committed_project_file(git("rev-parse", "HEAD")), NOW)
+    assert lt._committed_project_file("b" * 40) is None
+
+
+def test_the_undated_proposal_is_not_a_decision():
+    assert not lt._mac_decided(_mac_wording(), NOW)

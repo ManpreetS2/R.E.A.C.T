@@ -118,9 +118,10 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
 | 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, opening balance below $0.106019, checkout dirty or not at the authorized commit |
-| 5 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
-| 6 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
-| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
+| 5 | Windows | Any other system. A Mac passes only with the owner's exact, dated decision ([wording](#the-same-steps-on-a-mac)) in `PROJECT.md` at the authorized commit, and only for one episode and at most 30 calls |
+| 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
+| 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
+| 8 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
 
 After that, the gateway requires the transport to be bound to the exact configuration hash and to a live ledger. The transport re-checks the flag on every send and refuses unexpected request
 fields, any other model, and calls beyond the authorized number.
@@ -349,7 +350,8 @@ difference with `reconcile`. Report the result, good or bad.
 ### The same steps on a Mac
 
 **Not decided. The protocol fixes Windows for the smoke test, the baselines and the study (section 3, D6). These steps may only be used after the
-owner has made this decision, dated, in `PROJECT.md`.** Proposed wording:
+owner has made this decision, dated, in `PROJECT.md`.** Until exactly this text, with a real date, is committed there and the live branch is
+made from that commit, `run` refuses on a Mac before any question and without using the approval. Proposed wording:
 
 > On YYYY-MM-DD, I change the platform for the M1 smoke test only: it may run on my Mac instead of the Windows PC (D6, protocol section 3). It
 > counts as one of the at most two attempts, and its cost counts toward the same $1.00. It stays excluded from all study results. The baselines
