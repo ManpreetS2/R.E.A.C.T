@@ -292,3 +292,75 @@ def test_pilot_go_rule() -> None:
     assert study_v3.pilot_go(summary(1.0, 0.0, 0.0, align_num=0.3))["go_to_study_tier"]
     assert not study_v3.pilot_go(summary(1.0, 9.9, 9.9, 0.2, 0.2))["go_to_study_tier"]
     assert not study_v3.pilot_go(summary(0.8, 50.0, 50.0))["go_to_study_tier"]
+
+
+# ---------------------------------------------------------------- analysis of damaged or mixed databases (made-up data)
+def _change(database: Path, sql: str) -> None:
+    with closing(sqlite3.connect(database)) as db:
+        db.execute(sql)
+        db.commit()
+
+
+@pytest.fixture
+def finished(block):
+    transport, arms, settings = block(lambda arm, rev: ok(guidance(0.3 + 0.1 * rev)))
+    seed_all(arms)
+    assert autopilot.run_autopilot(arms, settings, say=lambda _m: None).calls_made == 9
+    return arms, settings.out
+
+
+def _excluded(out: Path) -> str:
+    result = study_v3.analyze(out, search={})
+    assert result["blocks"] == {} and result["summary"]["complete_blocks"] == 0
+    return result["excluded_blocks"]["crash1-r1"]
+
+
+def test_a_revision_with_missing_flights_makes_the_block_incomplete(finished) -> None:
+    """A mean over fewer seeds is not comparable with the start's."""
+    arms, out = finished
+    _change(arms[1].database, "DELETE FROM episodes WHERE revision_index = 3 AND seed = 0")
+    assert "incomplete" in _excluded(out)
+
+
+def test_a_block_that_hit_a_provider_error_is_excluded(finished) -> None:
+    arms, out = finished
+    with closing(sqlite3.connect(arms[1].database)) as db:
+        exp, session = db.execute("SELECT experiment_id, session_id FROM attempts ORDER BY revision_index DESC").fetchone()
+        columns = {r[1]: r for r in db.execute("PRAGMA table_info(errors)")}
+        values = {"experiment_id": exp, "session_id": session, "phase": "model", "message": "HTTP 500", "revision_index": 2}
+        for name, info in columns.items():
+            if name not in values and info[3] and info[4] is None and not info[5]:
+                values[name] = 0 if "INT" in info[2].upper() else "x"
+        db.execute(f"INSERT INTO errors ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
+        db.commit()
+    assert "provider error" in _excluded(out)
+
+
+def test_an_empty_arm_is_reported_and_does_not_stop_the_analysis(finished) -> None:
+    arms, out = finished
+    _change(arms[1].database, "DELETE FROM attempts")
+    assert "incomplete" in _excluded(out)
+
+
+def test_two_databases_for_one_arm_are_never_silently_reduced_to_one(finished) -> None:
+    arms, out = finished
+    shutil.copy(arms[1].database, arms[1].database.with_name("copy.sqlite"))
+    assert "2 databases" in _excluded(out)
+
+
+def test_scripted_mock_data_is_labelled(finished, tmp_path: Path) -> None:
+    arms, out = finished
+    assert "warning" not in study_v3.analyze(out, search={})["summary"]
+    for arm in arms:
+        _change(arm.database, "UPDATE attempts SET provider = 'mock' WHERE revision_index > 0")
+    assert "NOT A MODEL RESULT" in study_v3.analyze(out, search={})["summary"]["warning"]
+
+
+def test_pilot_blocks_stay_out_of_the_study_analysis(finished) -> None:
+    arms, out = finished
+    for arm in arms:
+        copy = arm.database.with_name("study-" + arm.database.name)
+        shutil.copy(arm.database, copy)
+        _change(copy, "UPDATE experiments SET config_json = replace(config_json, '\"tier\":\"pilot\"', '\"tier\":\"study\"')")
+    result = study_v3.analyze(out, search={})
+    assert list(result["blocks"]) == ["crash1-r1"] and "pilot" in result["excluded_blocks"]["crash1-r1 (pilot)"]

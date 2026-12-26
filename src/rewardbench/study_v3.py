@@ -482,7 +482,9 @@ def read_arm(database: Path) -> dict[str, Any]:
         episodes = db.execute("SELECT revision_index, total_reward, success, crashed, truncated, metrics_json "
                               "FROM episodes WHERE error IS NULL ORDER BY revision_index, seed").fetchall()
         cost = db.execute("SELECT COALESCE(SUM(estimated_cost_usd), 0) FROM attempts").fetchone()[0]
-    meta = json.loads(exp["config_json"])["metadata"]
+        provider_errors = db.execute("SELECT COUNT(*) FROM errors WHERE phase = 'model'").fetchone()[0]
+    config = json.loads(exp["config_json"])
+    meta = config["metadata"]
     revisions = []
     for a in attempts:
         rows = [e for e in episodes if e["revision_index"] == a["revision_index"]]
@@ -496,7 +498,9 @@ def read_arm(database: Path) -> dict[str, Any]:
             "episodes": len(rows)})
     return {"experiment_id": exp["experiment_id"], "condition": exp["feedback_condition"], "status": exp["status"],
             "block": meta.get("block"), "start": (meta.get("initial_controller") or {}).get("label"),
-            "tier": meta.get("tier"), "cost_usd": float(cost), "revisions": revisions}
+            "tier": meta.get("tier"), "cost_usd": float(cost), "revisions": revisions,
+            "episodes_per_revision": config.get("episodes_per_revision", study.EPISODES_PER_REVISION),
+            "provider_errors": provider_errors}
 
 
 def arm_outcomes(arm: Mapping[str, Any], directions: Mapping[str, int], num_revisions: int = NUM_REVISIONS) -> dict[str, Any]:
@@ -507,7 +511,8 @@ def arm_outcomes(arm: Mapping[str, Any], directions: Mapping[str, int], num_revi
     final = valid[-1]  # last valid selected controller (the start if no paid proposal was valid)
     first_edit = next((r for r in paid if r["valid"]), None)
     return {
-        "complete": len(revs) == num_revisions and all(r["valid"] is not None for r in revs),
+        # a mean over fewer flights than planned is not comparable with the start's
+        "complete": len(revs) == num_revisions and all(r["episodes"] == arm["episodes_per_revision"] for r in revs if r["valid"]),
         "start_reward": start["mean_reward"],
         "rewards": [r["mean_reward"] for r in revs],
         "valid_paid": sum(r["valid"] for r in paid), "paid": len(paid),
@@ -529,15 +534,36 @@ def analyze(out: Path, *, starts: Mapping[str, Any] | None = None, search: Mappi
     if search is None and SEARCH_FILE.exists():
         search = json.loads(SEARCH_FILE.read_text(encoding="utf-8"))
     arms = [read_arm(p) for p in sorted(Path(out).glob("*.sqlite"))]
-    grouped: dict[str, dict[str, Any]] = {}
-    for arm in arms:
-        grouped.setdefault(arm["block"], {})[arm["condition"]] = arm
     result: dict[str, Any] = {"blocks": {}, "excluded_blocks": {}}
+    counted = arms
+    if any(arm["tier"] == "study" for arm in arms):   # pilot and study blocks can have the same name
+        counted = [arm for arm in arms if arm["tier"] != "pilot"]
+        for block in sorted({arm["block"] for arm in arms if arm["tier"] == "pilot"}):
+            result["excluded_blocks"][f"{block} (pilot)"] = "pilot blocks are excluded from the study analysis"
+    grouped: dict[str, dict[str, Any]] = {}
+    copies: dict[str, dict[str, int]] = {}
+    for arm in counted:
+        grouped.setdefault(arm["block"], {})[arm["condition"]] = arm
+        seen = copies.setdefault(arm["block"], {})
+        seen[arm["condition"]] = seen.get(arm["condition"], 0) + 1
     for block, members in sorted(grouped.items()):
+        twice = [f"{n} databases for {c}" for c, n in sorted(copies[block].items()) if n > 1]
+        if twice:
+            result["excluded_blocks"][block] = "ambiguous: " + ", ".join(twice)
+            continue
         start = next(iter(members.values()))["start"]
         directions = starts["starts"][start]["helpful_direction"]
         if set(members) != set(CONDITIONS):
             result["excluded_blocks"][block] = f"arms present: {sorted(members)}"
+            continue
+        failed = [f"{c} {members[c]['provider_errors']}" for c in CONDITIONS if members[c]["provider_errors"]]
+        if failed:
+            result["excluded_blocks"][block] = "hit a provider error: " + ", ".join(failed)
+            continue
+        unusable = [c for c in CONDITIONS if not members[c]["revisions"] or members[c]["revisions"][0]["revision"] != 0
+                    or members[c]["revisions"][0]["mean_reward"] is None]
+        if unusable:
+            result["excluded_blocks"][block] = "incomplete: no usable revision 0 in " + ", ".join(unusable)
             continue
         outcomes = {c: arm_outcomes(members[c], directions) for c in CONDITIONS}
         starts_seen = {json.dumps(members[c]["revisions"][0]["controller"], sort_keys=True) for c in CONDITIONS}
@@ -547,7 +573,8 @@ def analyze(out: Path, *, starts: Mapping[str, Any] | None = None, search: Mappi
             continue
         if not all(o["complete"] for o in outcomes.values()):
             result["excluded_blocks"][block] = "incomplete: " + ", ".join(
-                f"{c} {len(members[c]['revisions'])}/{NUM_REVISIONS}" for c in CONDITIONS)
+                f"{c} {len(members[c]['revisions'])}/{NUM_REVISIONS}" + ("" if outcomes[c]["complete"] or len(members[c]["revisions"]) != NUM_REVISIONS
+                                                                     else " (flights missing)") for c in CONDITIONS)
             continue
         entry = {"start": start, "type": starts["starts"][start]["type"], "arms": outcomes,
                  "contrast_vs_no_feedback": {c: outcomes[c]["delta_final"] - outcomes["no_feedback"]["delta_final"]
@@ -555,7 +582,9 @@ def analyze(out: Path, *, starts: Mapping[str, Any] | None = None, search: Mappi
         if search and start in search.get("starts", {}):
             entry["random_search"] = {k: search["starts"][start][f"{k}_summary"] for k in ("hill_climb", "random_walk")}
         result["blocks"][block] = entry
-    result["summary"] = _summarize(result["blocks"], arms)
+    result["summary"] = _summarize(result["blocks"], counted)
+    if any(r["provider"] == "mock" for arm in arms for r in arm["revisions"]):
+        result["summary"] = {"warning": "SCRIPTED MOCK DATA - NOT A MODEL RESULT", **result["summary"]}
     return result
 
 
