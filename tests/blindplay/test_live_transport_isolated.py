@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import io
 import json
 import os
 import socket
@@ -159,3 +160,51 @@ def test_sandbox_cannot_read_the_credential_authorization_or_live_ledger(tmp_pat
     reads = [r for r in lines if isinstance(r, dict) and r.get("probe") in ("read_file", "list_dir")]
     assert len(reads) == 4 and all(r["outcome"] == "denied" and "PermissionError" in r["detail"] for r in reads), reads
     assert FAKE_KEY not in (out / "player_stderr.jsonl").read_text(encoding="utf-8")
+
+
+def test_the_owners_whole_command_with_a_mock_api(tmp_path, monkeypatch, capsys):
+    """M1 rehearsal: gate, checks, questions, session and report through the command itself; then a stop halfway and a new attempt."""
+    monkeypatch.setattr(mg, "LIVE_CALLS_PERMITTED", True)
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    credential = tmp_path / "anthropic.key"
+    credential.write_text(FAKE_KEY, encoding="utf-8")
+    credential.chmod(0o600)
+    real_gate = lt.open_gate
+    real_send = mg.VisionGateway._send
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    def attempt(name, api, *, approve=True):
+        if approve:
+            now = datetime.now(timezone.utc)
+            (tmp_path / "auth.json").write_text(json.dumps({
+                **live_session.template(), "approved_by": "pytest", "approved_utc": now.isoformat(), "pricing_verified_utc": now.isoformat(),
+                "expires_utc": (now + timedelta(hours=1)).isoformat(), "git_commit": COMMIT}), encoding="utf-8")
+        monkeypatch.setattr(lt, "open_gate", lambda **paths: real_gate(**paths, connection_factory=api.connection,
+                                                                      state=lambda: {"commit": COMMIT, "dirty": False}))
+        monkeypatch.setattr(live_session.sys, "stdin", Terminal("0\nSPEND UP TO 0.50 USD ON claude-haiku-5-5\n"))
+        code = live_session.main(["run", "--authorization", str(tmp_path / "auth.json"), "--credential", str(credential),
+                                  "--ledger", str(tmp_path / "ledger.jsonl"), "--out", str(tmp_path / name)])
+        return code, capsys.readouterr()
+
+    api = MockApi([reply("a", ["ArrowUp"], 30)])    # then 401
+    code, shown = attempt("smoke-1", api)
+    assert code == 0 and '"stop_reason": "provider_rejected_401"' in shown.out and len(api.requests) == 2, shown.err
+    code, shown = attempt("smoke-2", api, approve=False)
+    assert code == 3 and "already been used" in shown.err and len(api.requests) == 2
+
+    def interrupted(self, wire):
+        if self.counts["model_calls"] == 2:
+            raise KeyboardInterrupt
+        return real_send(self, wire)
+
+    monkeypatch.setattr(mg.VisionGateway, "_send", interrupted)
+    code, shown = attempt("smoke-2", MockApi([reply("b", [], 30)]))
+    assert code == 4 and "1 charge is still open" in shown.err and FAKE_KEY not in shown.err + shown.out
+    assert json.loads((tmp_path / "smoke-2" / "host_session.json").read_text(encoding="utf-8"))["status"] == "aborted_host_failure"
+    monkeypatch.setattr(mg.VisionGateway, "_send", real_send)
+    code, shown = attempt("smoke-3", MockApi([reply("c", [], 30)]))
+    assert code == 0 and "provider_rejected_401" in shown.out, shown.err

@@ -15,6 +15,8 @@ import json
 import re
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import zlib
@@ -33,6 +35,7 @@ FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE-not-a-real-key"
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
 COMMIT = "a" * 40
 CLEAN = lambda: {"commit": COMMIT, "dirty": False}  # noqa: E731
+CHECK_BROWSER = getattr(live_session, "check_browser", None)
 
 
 @pytest.fixture(autouse=True)
@@ -894,6 +897,7 @@ def _screen_only_host(monkeypatch, game):
     """The real host broker and the real player loop, with a fake referee and no sandbox, so this runs on every platform."""
     monkeypatch.setattr(host_mod.isolation, "supported", lambda: None)
     monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: [])
+    monkeypatch.setattr(live_session, "check_browser", lambda: None, raising=False)
 
     def run(self):
         self.started = "test"
@@ -1199,3 +1203,236 @@ def test_a_damaged_ledger_is_refused_by_the_command_without_a_traceback(monkeypa
     monkeypatch.setattr(lt, "open_gate", lambda **kwargs: (_ for _ in ()).throw(sl.LedgerCorrupt("line 2 is damaged")))
     assert live_session.main(["run", "--authorization", "a", "--credential", "c", "--ledger", "l", "--out", str(tmp_path / "o")]) == 3
     assert "line 2 is damaged" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- M1 rehearsal: every way the owner's command can end early
+SENTENCE = "SPEND UP TO 0.50 USD ON claude-haiku-5-5\n"
+
+
+def _command(owner, monkeypatch, out, *, script=(), api=None, typed="0\n" + SENTENCE, approved=None):
+    """The owner's ``run`` command with their own files, a mock API and no sandbox. Returns the exit code and the API."""
+    server = api(script)
+    if approved is not None:
+        owner["authorization"].write_text(json.dumps(authorization(approved_utc=approved)), encoding="utf-8")
+    real = lt.open_gate
+    monkeypatch.setattr(lt, "open_gate", lambda **paths: real(**paths, connection_factory=server.connection, state=CLEAN, now=lambda: NOW))
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal(typed))
+    try:
+        code = live_session.main(["run", "--authorization", str(owner["authorization"]), "--credential", str(owner["credential"]),
+                                  "--ledger", str(owner["ledger"]), "--out", str(out)])
+    finally:
+        monkeypatch.setattr(lt, "open_gate", real)
+    return code, server
+
+
+def _refused_before_the_questions(capsys, code, server, why):
+    shown = capsys.readouterr()
+    assert code == 3 and server.requests == [] and why in shown.err and "Console" not in shown.out, shown
+
+
+def test_a_used_output_folder_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    (tmp_path / "smoke-1").mkdir()
+    (tmp_path / "smoke-1" / "host_session.json").write_text("{}", encoding="utf-8")
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    _refused_before_the_questions(capsys, code, server, "already holds records")
+
+
+def test_a_credential_the_sandbox_could_read_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: ["OPENAI_API_KEY"])
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "OPENAI_API_KEY")
+
+
+def test_a_missing_browser_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    from rewardbench.blindplay import referee
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_browser", CHECK_BROWSER)
+    monkeypatch.setattr(referee.Referee, "start", lambda self: (_ for _ in ()).throw(RuntimeError("Executable doesn't exist")))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "playwright install chromium")
+
+
+def test_one_authorization_allows_one_attempt(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """Protocol: a separate approval for every attempt."""
+    _screen_only_host(monkeypatch, Game())
+    rejected = [(401, {}, api_error("authentication_error", "x"))]
+    before = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc))
+    assert _command(owner, monkeypatch, tmp_path / "smoke-1", api=api, script=rejected, approved=before)[0] == 0
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+    after = datetime.now(timezone.utc)
+    monkeypatch.setitem(globals(), "NOW", after + timedelta(seconds=1))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api, script=rejected, approved=after.isoformat())
+    assert code == 0 and len(server.requests) == 1, "a fresh approval starts again with the same ledger"
+
+
+@pytest.mark.parametrize("broken", [KeyboardInterrupt(), RuntimeError(f"referee closed its output {FAKE_KEY}")])
+def test_a_session_that_breaks_off_says_what_counts_and_what_to_do(owner, api, live_flag, monkeypatch, tmp_path, capsys, broken):
+    _screen_only_host(monkeypatch, Game())
+
+    def send(self, wire):
+        raise broken
+
+    if isinstance(broken, KeyboardInterrupt):
+        monkeypatch.setattr(mg.VisionGateway, "_send", send)      # Ctrl+C while waiting for an answer
+    else:
+        monkeypatch.setattr(host_mod.Host, "run", lambda self: (_ for _ in ()).throw(broken))
+    code, _ = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 4 and "STOPPED" in shown and type(broken).__name__ in shown and str(tmp_path / "smoke-1") in shown
+    assert "Counted in total" in shown and "new approval" in shown and FAKE_KEY not in shown
+    during_a_call = isinstance(broken, KeyboardInterrupt)
+    assert ("1 charge is still open" in shown) is ("reconcile" in shown) is during_a_call
+    assert ("nothing was spent" in shown) is not during_a_call
+
+
+# ---------------------------------------------------------------- one approval pays for one attempt, whatever happens
+_ONE_START = """
+import io, sys, time
+from pathlib import Path
+sys.path[:0] = [{tests!r}, {src!r}]
+import pytest
+import test_live_transport as t
+base, name, other = Path({base!r}), sys.argv[1], sys.argv[2]
+patch = pytest.MonkeyPatch()
+patch.setattr(t.mg, "LIVE_CALLS_PERMITTED", True)
+patch.setattr(t.lt, "_home_note", lambda: base / "home-note.json")
+t._screen_only_host(patch, t.Game())
+servers = []
+
+class BothAtTheLastQuestion(t.Terminal):
+    def readline(self, *args):
+        line = super().readline(*args)
+        if line == t.SENTENCE:      # both starts have passed every earlier check before either goes on
+            (base / (name + ".ready")).touch()
+            deadline = time.monotonic() + 60
+            while not (base / (other + ".ready")).exists():
+                assert time.monotonic() < deadline, "the other start never got here"
+                time.sleep(0.005)
+        return line
+
+def api(script):
+    servers.append(t.MockApi(script))
+    return servers[0]
+
+t.Terminal = BothAtTheLastQuestion
+owner = {{"credential": base / "anthropic.key", "authorization": base / "authorization.json", "ledger": base / "live_ledger.jsonl"}}
+code, server = t._command(owner, patch, base / name, api=api, script=[(401, {{}}, t.api_error("authentication_error", "x"))])
+print("CALLS", len(server.requests))
+sys.exit(code)
+"""
+
+
+def test_two_starts_at_once_with_one_approval_make_one_attempt(owner, live_flag, tmp_path, private_home_note):
+    """Two real processes: both pass every check and both get the typed sentence at the same moment."""
+    gate(owner)     # the ledger exists already, as it does for a second attempt
+    (tmp_path / "home-note.json").write_bytes(private_home_note.read_bytes())
+    script = _ONE_START.format(tests=str(Path(__file__).parent), src=str(PACKAGE.parents[1]), base=str(tmp_path))
+    starts = [subprocess.Popen([sys.executable, "-c", script, *names], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+              for names in (("first", "second"), ("second", "first"))]
+    ended = [(p.communicate(timeout=120), p.returncode) for p in starts]
+    assert sorted(code for _, code in ended) == [0, 3], ended
+    assert sum(int(re.search(r"CALLS (\d+)", out)[1]) for (out, _), _ in ended) == 1
+    assert "already been used" in next(err for (_, err), code in ended if code == 3)
+
+
+SPELLINGS = ["console-total", "Console-Total", "console-total/", "x/../console-total", "console/total", "console-total/new/.."]
+
+
+@pytest.mark.parametrize("spelled", SPELLINGS)
+def test_no_output_path_hides_a_used_approval(owner, api, live_flag, monkeypatch, tmp_path, capsys, spelled):
+    _screen_only_host(monkeypatch, Game())
+    rejected = [(401, {}, api_error("authentication_error", "x"))]
+    (tmp_path / "x").mkdir()
+    out = f"{tmp_path}/{spelled}"
+    code, server = _command(owner, monkeypatch, out, api=api, script=rejected)
+    assert code == 0 and len(server.requests) == 1, capsys.readouterr()
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api, script=rejected)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_a_link_as_output_path_hides_no_charge(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    (tmp_path / "console-total").mkdir()
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / "console-total", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make links")
+    assert _command(owner, monkeypatch, tmp_path / "link", api=api, script=[(401, {}, api_error("authentication_error", "x"))])[0] == 0
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_a_charge_is_found_even_without_a_claim_and_under_any_session_name(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    gate(owner).ledger.reserve(session="console-total", call=1, worst_case="0.01", session_cap="0.50", cumulative_cap="1.00")
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_money_counted_from_the_console_is_not_an_attempt(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    assert _command(owner, monkeypatch, tmp_path / "o", api=api, typed="0.05\nCOUNT $0.05\nno\n")[0] == 3
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api, typed="0.05\n" + SENTENCE)
+    assert code == 0 and server.requests, capsys.readouterr()
+
+
+def test_ctrl_c_before_the_first_charge_uses_up_the_approval(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    run = host_mod.Host.run
+    monkeypatch.setattr(host_mod.Host, "run", lambda self: (_ for _ in ()).throw(KeyboardInterrupt()))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 4 and server.requests == [] and "nothing was spent" in shown and "new approval" in shown
+    monkeypatch.setattr(host_mod.Host, "run", run)
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_ctrl_c_at_the_questions_leaves_the_approval_unused(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    human = live_session.require_human
+    monkeypatch.setattr(live_session, "require_human", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    assert code == 3 and server.requests == [] and "can still be used" in capsys.readouterr().err
+    monkeypatch.setattr(live_session, "require_human", human)
+    assert _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)[0] == 0
+
+
+@pytest.mark.parametrize("broken", ["ledger", "marker", "note"])
+def test_an_approval_that_cannot_be_claimed_starts_nothing(owner, api, live_flag, monkeypatch, tmp_path, capsys, broken):
+    _screen_only_host(monkeypatch, Game())
+    human, append, note = live_session.require_human, sl.SpendLedger._write_line, lt._write_ledger_note
+
+    def confirmed(*args, **kwargs):
+        human(*args, **kwargs)
+        if broken == "ledger":
+            monkeypatch.setattr(sl.SpendLedger, "_write_line", lambda *a, **k: (_ for _ in ()).throw(PermissionError("read-only")))
+        elif broken == "marker":
+            marker = lt._home_note().parent
+            monkeypatch.setattr(lt, "_home_note", lambda: marker / "missing" / "note.json")
+        else:
+            monkeypatch.setattr(lt, "_write_ledger_note", lambda *a: (_ for _ in ()).throw(lt.LiveGateRefused("cannot write the note")))
+
+    monkeypatch.setattr(live_session, "require_human", confirmed)
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 3 and server.requests == [] and "REFUSED" in shown and "cannot" in shown and not (tmp_path / "smoke-1").exists()
+
+
+def test_a_copy_of_the_ledger_does_not_renew_an_approval(owner, live_flag):
+    first = gate(owner)
+    lt.claim_approval(first, "smoke-1")
+    records = [json.loads(x) for x in owner["ledger"].read_text(encoding="utf-8").splitlines()]
+    assert [r["session"] for r in records if r["event"] == "approval_used"] == ["smoke-1"]
+    fresh = sl.SpendLedger(owner["ledger"].with_name("copy.jsonl"), mode=sl.MODE_LIVE)
+    other = lt.LiveSession(first.authorization, first.config, first.adapter, first.transport, fresh)
+    with pytest.raises(lt.LiveGateRefused, match="already been used"):
+        lt.claim_approval(other, "smoke-2")

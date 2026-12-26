@@ -30,6 +30,7 @@ MODE_LIVE = "live"
 MODE_LOCAL_ZERO = "local-zero"
 _GENESIS = "0" * 64
 _MICRO = Decimal("0.000000001")
+CONSOLE_SESSION = "console/total"   # money a person read in the Console. No folder name can contain "/", so no session can be called this
 
 
 class BudgetExceeded(RuntimeError):
@@ -38,6 +39,10 @@ class BudgetExceeded(RuntimeError):
     def __init__(self, scope: str, detail: str) -> None:
         super().__init__(f"{scope} cap: {detail}")
         self.scope = scope
+
+
+class ApprovalUsed(RuntimeError):
+    """This approval has already paid for an attempt."""
 
 
 class LedgerCorrupt(RuntimeError):
@@ -117,6 +122,17 @@ class LedgerState:
     settled_reservations: dict[str, dict[str, Any]] = field(default_factory=dict)
     records: int = 0
     opening: Decimal = Decimal(0)                   # only the recorded opening balance, never later charges
+    approvals_used: list[dict[str, Any]] = field(default_factory=list)
+
+    def used_by(self, approved: datetime) -> str | None:
+        """The session that used the approval given at ``approved``: it claimed it, or anything was claimed or charged since."""
+        for r in self.approvals_used:
+            if datetime.fromisoformat(r["approved_utc"]) == approved or datetime.fromisoformat(r["utc"]) >= approved:
+                return r["session"]
+        for r in (*self.open_reservations.values(), *self.settled_reservations.values()):
+            if r["session"] != CONSOLE_SESSION and datetime.fromisoformat(r["utc"]) >= approved:
+                return r["session"]
+        return None
 
     @property
     def committed(self) -> Decimal:
@@ -193,6 +209,8 @@ class SpendLedger:
             if event == "opening_balance":
                 state.spent += Decimal(r["amount_usd"])
                 state.opening += Decimal(r["amount_usd"])
+            elif event == "approval_used":
+                state.approvals_used.append(r)
             elif event == "reserve":
                 state.open_reservations[r["reservation"]] = r
                 state.reserved += Decimal(r["worst_case_usd"])
@@ -248,6 +266,16 @@ class SpendLedger:
             if len(records) != 1:
                 raise ValueError("an opening balance can only be recorded in a new ledger")
             self._append({"event": "opening_balance", "amount_usd": str(usd(amount)), "note": note}, tip, torn)
+
+    def claim(self, approved: datetime, *, session: str) -> None:
+        """Use up the approval given at ``approved``, or raise ``ApprovalUsed``. Looking and writing happen under one lock,
+        so of two starts at the same moment only one gets it."""
+        with _locked(self.path):
+            records, tip, torn = self._read()
+            used_by = self._state(records).used_by(approved)
+            if used_by is not None:
+                raise ApprovalUsed(used_by)
+            self._append({"event": "approval_used", "approved_utc": approved.isoformat(), "session": session}, tip, torn)
 
     def reserve(self, *, session: str, call: int, worst_case: Any, session_cap: Any, cumulative_cap: Any,
                 detail: dict[str, Any] | None = None) -> str:
