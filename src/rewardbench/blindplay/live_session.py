@@ -20,7 +20,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
 
-from rewardbench.blindplay import host as host_mod, isolation, live_transport, model_gateway, offline_demo, referee, spend_ledger
+from rewardbench.blindplay import host as host_mod, isolation, live_transport, model_gateway, offline_demo, referee, runtime_image, spend_ledger
 
 
 def template() -> dict[str, Any]:
@@ -130,6 +130,23 @@ def check_browser() -> None:
         pass
 
 
+def check_sandbox() -> None:
+    """Build the player's Python and start it once in the sandbox, doing nothing."""
+    image = runtime_image.build()
+    isolation.reset_profile()
+    player = isolation.launch(runtime_image.python_executable(image), ["-I", "-S", "-B", "-c", "print('ready')"], cwd=image,
+                              extra_readable=runtime_image.external_libraries(image))
+    try:
+        player.stdin.close()
+        code = player.wait(60)
+        if code != 0:
+            raise isolation.IsolationUnavailable(f"it ended with {code}: {player.stderr.read(300).decode('utf-8', 'replace').strip()}"
+                                                 if code is not None else "it did not end within a minute")
+    finally:
+        player.close()
+        isolation.reset_profile()
+
+
 def session_name(out: Path) -> str:
     """The folder's real name, however the path is spelled."""
     return Path(out).resolve().name
@@ -150,6 +167,13 @@ def check_ready(session: live_transport.LiveSession, out: Path) -> None:
     if exposed:
         raise refused(f"the player's sandbox could read these user environment variables, which look like credentials: {exposed}. Remove them "
                       "(Windows Settings, \"Edit environment variables for your account\"), then open a new PowerShell window")
+    if not live_transport.trusts_any_certificate():
+        raise refused("this Python has no list of trusted certificates, so it cannot connect to the provider. With Python from python.org on a "
+                      "Mac, double-click \"Install Certificates.command\" in the Python folder of Applications once")
+    try:
+        check_sandbox()
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the player cannot be isolated
+        raise refused(f"the player's sandbox does not start ({type(exc).__name__}: {str(exc)[:300]})") from None
     try:
         check_browser()
     except Exception as exc:  # noqa: BLE001 - whatever it is, the game cannot be shown

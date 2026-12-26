@@ -36,6 +36,7 @@ NOW = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
 COMMIT = "a" * 40
 CLEAN = lambda: {"commit": COMMIT, "dirty": False}  # noqa: E731
 CHECK_BROWSER = getattr(live_session, "check_browser", None)
+CHECK_SANDBOX = getattr(live_session, "check_sandbox", None)
 
 
 @pytest.fixture(autouse=True)
@@ -898,6 +899,7 @@ def _screen_only_host(monkeypatch, game):
     monkeypatch.setattr(host_mod.isolation, "supported", lambda: None)
     monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: [])
     monkeypatch.setattr(live_session, "check_browser", lambda: None, raising=False)
+    monkeypatch.setattr(live_session, "check_sandbox", lambda: None, raising=False)
 
     def run(self):
         self.started = "test"
@@ -1436,3 +1438,59 @@ def test_a_copy_of_the_ledger_does_not_renew_an_approval(owner, live_flag):
     other = lt.LiveSession(first.authorization, first.config, first.adapter, first.transport, fresh)
     with pytest.raises(lt.LiveGateRefused, match="already been used"):
         lt.claim_approval(other, "smoke-2")
+
+
+# ---------------------------------------------------------------- Mac rehearsal: what would only have failed after the approval was used
+def test_a_sandbox_that_cannot_be_built_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """For example a Python from uv or pyenv on a Mac, whose interpreter links a relative library."""
+    from rewardbench.blindplay import runtime_image
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_sandbox", CHECK_SANDBOX)
+    monkeypatch.setattr(runtime_image, "build", lambda root=None: (_ for _ in ()).throw(
+        host_mod.isolation.IsolationUnavailable("interpreter links a relative library (@executable_path/x); use another Python build")))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "use another Python build")
+
+
+def test_a_player_that_does_not_run_in_the_sandbox_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    from rewardbench.blindplay import runtime_image
+
+    class Dead:
+        stdin, stdout, stderr = io.BytesIO(), io.BytesIO(), io.BytesIO(b"sandbox-exec: refused\n")
+        wait = lambda self, timeout=None: 71  # noqa: E731
+        close = lambda self: None  # noqa: E731
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_sandbox", CHECK_SANDBOX)
+    monkeypatch.setattr(runtime_image, "build", lambda root=None: tmp_path)
+    monkeypatch.setattr(runtime_image, "python_executable", lambda image: tmp_path / "python")
+    monkeypatch.setattr(runtime_image, "external_libraries", lambda image: ())
+    monkeypatch.setattr(host_mod.isolation, "reset_profile", lambda *a: None)
+    monkeypatch.setattr(host_mod.isolation, "launch", lambda *a, **k: Dead())
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "sandbox-exec: refused")
+
+
+def test_a_python_without_certificates_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """Python from python.org on a Mac trusts nobody until "Install Certificates.command" was run once: every call would fail,
+    be counted at its worst case, and use up the attempt."""
+    _screen_only_host(monkeypatch, Game())
+    empty = lt.ssl.SSLContext(lt.ssl.PROTOCOL_TLS_CLIENT)
+    monkeypatch.setattr(lt.ssl, "create_default_context", lambda *a, **k: empty)
+    monkeypatch.setattr(lt.ssl, "get_default_verify_paths", lambda: lt.ssl.DefaultVerifyPaths(None, None, "", "", "", ""))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "Install Certificates.command")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permissions")
+def test_the_mac_key_steps_make_a_file_the_gate_accepts(tmp_path):
+    """The commands of the Mac steps, with a fake key on standard input."""
+    guide = (PACKAGE.parents[2] / "docs" / "LIVE_TRANSPORT_PREPARATION.md").read_text(encoding="utf-8")
+    steps = guide.split("<!-- mac-key-steps -->")[1].split("```")[1].removeprefix("bash\n")
+    assert FAKE_KEY not in steps and "echo" not in steps
+    shell = subprocess.run(["bash", "-c", "umask 022\n" + steps], input=FAKE_KEY + "\n", text=True, capture_output=True,
+                           env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    key = tmp_path / ".react-secrets" / "anthropic-smoke.key"
+    assert key.stat().st_mode & 0o777 == 0o600 and key.parent.stat().st_mode & 0o777 == 0o700, shell.stderr
+    assert lt.read_credential(key).header() == f"Bearer {FAKE_KEY}" and FAKE_KEY not in shell.stdout + shell.stderr

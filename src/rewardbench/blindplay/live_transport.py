@@ -392,6 +392,15 @@ class _Secret:
         raise TypeError("a credential cannot be pickled")
 
 
+def trusts_any_certificate() -> bool:
+    """Whether this Python can recognise the provider at all. Python from python.org on a Mac cannot until its certificate
+    installer was run once; every call would then fail, and count at its worst case."""
+    if ssl.create_default_context().cert_store_stats()["x509_ca"]:
+        return True
+    folder = ssl.get_default_verify_paths().capath   # read only when connecting, so not in the count
+    return bool(folder) and os.path.isdir(folder) and bool(os.listdir(folder))
+
+
 def _https_connection(timeout: float) -> http.client.HTTPConnection:
     return http.client.HTTPSConnection(ANTHROPIC_HOST, timeout=timeout, context=ssl.create_default_context())
 
