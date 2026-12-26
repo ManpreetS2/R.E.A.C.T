@@ -118,9 +118,10 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
 | 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, opening balance below $0.106019, checkout dirty or not at the authorized commit |
-| 5 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
-| 6 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
-| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
+| 5 | Windows | Any other system. A Mac passes only with the owner's exact, dated decision ([wording](#the-same-steps-on-a-mac)) in `PROJECT.md` at the authorized commit, and only for one episode and at most 30 calls |
+| 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
+| 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
+| 8 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
 
 After that, the gateway requires the transport to be bound to the exact configuration hash and to a live ledger. The transport re-checks the flag on every send and refuses unexpected request
 fields, any other model, and calls beyond the authorized number.
@@ -312,7 +313,7 @@ git status --short
 .\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization "$env:USERPROFILE\.react-secrets\authorization.json" --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl" --out runs\blind-visual\smoke-1
 ```
 
-First it checks, before any question and for free, that the game's browser starts, that `--out` is unused, that no other key is visible to the
+First it checks, before any question and for free, that the player's sandbox and the game's browser start, that Python can recognise Anthropic's server, that `--out` is unused, that no other key is visible to the
 player's sandbox, and that this authorization was not used before. Then it asks for the Console total (next section), then for the exact sentence it
 shows. Typing that sentence uses up the approval, before the first call: the ledger records it, and so does a small file in your home folder,
 `.react-live-approval-<time>.used`. Keep that file. If either cannot be written, nothing starts. To stop halfway, press Ctrl+C once.
@@ -345,6 +346,93 @@ git switch main
 
 Close the draft PR without merging. Keep the ledger, both notes and `runs\`. A day later, compare the Console with the ledger and correct any
 difference with `reconcile`. Report the result, good or bad.
+
+### The same steps on a Mac
+
+**Not decided. The protocol fixes Windows for the smoke test, the baselines and the study (section 3, D6). These steps may only be used after the
+owner has made this decision, dated, in `PROJECT.md`.** Until exactly this text, with a real date, is committed there and the live branch is
+made from that commit, `run` refuses on a Mac before any question and without using the approval. Proposed wording:
+
+> On YYYY-MM-DD, I change the platform for the M1 smoke test only: it may run on my Mac instead of the Windows PC (D6, protocol section 3). It
+> counts as one of the at most two attempts, and its cost counts toward the same $1.00. It stays excluded from all study results. The baselines
+> and the study stay on the Windows PC, and this change does not require recording the baselines again. If the Mac attempt passes, I may still
+> approve the second attempt on the Windows PC to check the Windows path, although no defect was fixed first (section 8). Everything else in my
+> M1 authorization stays the same.
+
+**What a Mac run shows:** the real API accepts our requests and key, the answers are understood, the game moves, and the ledger agrees with the
+Console. That code is the same on both systems. **What it does not show:** the Windows sandbox, key-file check, certificates and pictures with a
+real call. Screenshots differ slightly between the systems, so token counts and play are not comparable with Windows. Without the
+sentence about a second attempt, a passed Mac run would leave no allowed way to try Windows before the study.
+
+Do steps 1 to 9 above, in the same order and with the same rules, with these commands in Terminal. Keep the Mac plugged in and the lid open.
+
+**2. Get a clean copy.** `python3.11 --version` must answer. If not, install Python 3.11 from [python.org](https://www.python.org/downloads/macos/)
+and double-click `Install Certificates.command` in the folder `Python 3.11` in Applications. Python from uv or pyenv may not work in the sandbox.
+
+```bash
+cd ~
+git clone https://github.com/ManpreetS2/R.E.A.C.T react-m1
+cd react-m1
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev,analysis,blindplay]"
+.venv/bin/python -m playwright install chromium
+```
+
+**3. Check the failure list.** `caffeinate -i` keeps the Mac awake. The last line must start with `OK`; on a Mac **33** tests are listed.
+
+```bash
+caffeinate -i .venv/bin/python scripts/check_live_flag_tests.py
+```
+
+**4. Make the one-line commit.**
+
+```bash
+git switch -c live/smoke-1
+.venv/bin/python -c "from pathlib import Path; p = Path('src/rewardbench/blindplay/model_gateway.py'); b = p.read_bytes(); assert b.count(b'\nLIVE_CALLS_PERMITTED = False') == 1; p.write_bytes(b.replace(b'\nLIVE_CALLS_PERMITTED = False', b'\nLIVE_CALLS_PERMITTED = True'))"
+git --no-pager diff
+git commit -am "Open the live flag for the M1 smoke test (never merge)"
+git push -u origin live/smoke-1
+git rev-parse HEAD
+```
+
+**6. Store the key.** Billing and the workspace are the same as on Windows. The key stays invisible while you paste it; then press Enter.
+
+<!-- mac-key-steps -->
+```bash
+(umask 077; mkdir -p ~/.react-secrets; chmod 700 ~/.react-secrets)
+(umask 077; printf 'Paste the key, then press Enter: '; read -rs key; printf '%s' "$key" > ~/.react-secrets/anthropic-smoke.key; chmod 600 ~/.react-secrets/anthropic-smoke.key; printf '\n'; ls -l ~/.react-secrets/anthropic-smoke.key)
+```
+
+The last line must start with `-rw-------`. If the key file is already there, run only `chmod 700 ~/.react-secrets` and
+`chmod 600 ~/.react-secrets/anthropic-smoke.key`.
+
+**7. Write the authorization.** Use `nano`, not TextEdit, which changes the quotation marks. Save with Ctrl+O and Enter, leave with Ctrl+X.
+
+```bash
+.venv/bin/python -m rewardbench.blindplay.live_session template > ~/.react-secrets/authorization.json
+date -u +%Y-%m-%dT%H:%M:%SZ
+nano ~/.react-secrets/authorization.json
+```
+
+**8. Run the session.**
+
+```bash
+git switch live/smoke-1
+git rev-parse HEAD
+git status --short
+caffeinate -i .venv/bin/python -m rewardbench.blindplay.live_session run --authorization ~/.react-secrets/authorization.json --credential ~/.react-secrets/anthropic-smoke.key --ledger ~/.react-secrets/live-ledger.jsonl --out runs/blind-visual/smoke-1
+```
+
+**9. Close down.** Delete the key in the Console, then:
+
+```bash
+rm ~/.react-secrets/anthropic-smoke.key
+git switch main
+```
+
+**One ledger, two computers.** The Mac's ledger and used-approval files are not on the Windows PC, so the PC cannot know what the Mac spent. A new
+ledger there starts at `$0.106019`. At its Console question type the real total and count the difference. The Console page can lag by a day, so
+wait a day after the Mac run, and compare with the Mac's ledger. Never use one approval on both computers.
 
 ### Which Console figure to type
 

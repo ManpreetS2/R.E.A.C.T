@@ -9,8 +9,9 @@ Opening the gate takes all of the following, checked in this order, and each fai
 2. no provider credential in the environment (such a variable would also switch Claude Code to API billing),
 3. an owner-written authorization file: exact fields, no placeholders, not expired, recent price check, bound to the exact
    configuration hash and the exact clean git commit, thinking setting supported, within the owner-approved limits,
-4. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
-5. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
+4. Windows; a Mac only when the authorized commit's ``PROJECT.md`` holds the owner's dated decision for the smoke test,
+5. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
+6. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
    earlier live session used, not an older copy (a note beside the credential file and one in the home folder remember it).
 
 ``live_session.py`` adds a human confirmation at a real terminal on top.
@@ -60,6 +61,13 @@ APPROVED_SESSION_CAP_USD = Decimal("0.50")
 APPROVED_CUMULATIVE_CAP_USD = Decimal("1.00")
 RECORDED_SPENDING_USD = Decimal("0.106019")
 REPOSITORY = Path(__file__).resolve().parents[3]
+# Protocol section 3 and D6 fix Windows. A Mac is allowed only once this decision, dated, is a paragraph of PROJECT.md.
+MAC_DECISION = (
+    "On YYYY-MM-DD, I change the platform for the M1 smoke test only: it may run on my Mac instead of the Windows PC (D6, protocol "
+    "section 3). It counts as one of the at most two attempts, and its cost counts toward the same $1.00. It stays excluded from all "
+    "study results. The baselines and the study stay on the Windows PC, and this change does not require recording the baselines "
+    "again. If the Mac attempt passes, I may still approve the second attempt on the Windows PC to check the Windows path, although "
+    "no defect was fixed first (section 8). Everything else in my M1 authorization stays the same.")
 DISABLED_MESSAGE = ("live model calls are disabled (model_gateway.LIVE_CALLS_PERMITTED is False). Enabling them needs owner "
                     "authorization, pre-registration and a reviewed commit; see docs/LIVE_TRANSPORT_PREPARATION.md")
 
@@ -188,6 +196,45 @@ def _check_authorization(auth: LiveAuthorization, config: model_gateway.GatewayC
         raise LiveGateRefused(f"prices must have been checked within the last {MAX_PRICE_CHECK_AGE_DAYS} days")
     if state["dirty"] is not False or state["commit"] != auth.git_commit:
         raise LiveGateRefused("the checkout must be clean and at the exact authorized commit")
+
+
+def _platform() -> str:
+    return sys.platform
+
+
+def _committed_project_file(commit: str) -> "str | None":
+    """``PROJECT.md`` as committed, not as it lies in the folder, or None if it cannot be read."""
+    try:
+        shown = subprocess.run(["git", "show", f"{commit}:PROJECT.md"], cwd=REPOSITORY, capture_output=True, timeout=10)
+        return shown.stdout.decode("utf-8") if shown.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
+
+def _mac_decided(text: "str | None", now: datetime) -> bool:
+    """Whether a whole paragraph of ``text`` is ``MAC_DECISION`` with a real date that is not in the future."""
+    wanted = re.compile(re.escape(MAC_DECISION).replace(re.escape("YYYY-MM-DD"), r"([0-9]{4}-[0-9]{2}-[0-9]{2})"))
+    lines = [re.sub(r"^ {0,3}> ?", "", line).strip() for line in (text or "").splitlines()]
+    for paragraph in re.split(r"\n{2,}", "\n".join(lines)):
+        found = wanted.fullmatch(" ".join(paragraph.split()))
+        try:
+            if found and datetime.strptime(found[1], "%Y-%m-%d").date() <= now.astimezone().date():
+                return True
+        except ValueError:      # not a real date
+            continue
+    return False
+
+
+def _check_platform(auth: LiveAuthorization, *, now: datetime) -> None:
+    system = _platform()
+    if system == "win32":
+        return
+    if system != "darwin" or not _mac_decided(_committed_project_file(auth.git_commit), now):
+        raise LiveGateRefused(f"a live session may run only on Windows, not on {system or 'an unknown system'} (protocol section 3, D6). "
+                              "Only the owner can allow the smoke test on a Mac, with the dated decision from "
+                              "docs/LIVE_TRANSPORT_PREPARATION.md in PROJECT.md at the authorized commit")
+    if auth.max_episodes > PILOT_CANDIDATE["max_episodes"] or auth.max_model_calls > PILOT_CANDIDATE["max_model_calls"]:
+        raise LiveGateRefused("the owner's Mac decision covers only the smoke test: one episode and at most 30 model calls")
 
 
 def _refuse_ambient_credentials(environ: Mapping[str, str]) -> None:
@@ -390,6 +437,15 @@ class _Secret:
 
     def __reduce__(self):
         raise TypeError("a credential cannot be pickled")
+
+
+def trusts_any_certificate() -> bool:
+    """Whether this Python can recognise the provider at all. Python from python.org on a Mac cannot until its certificate
+    installer was run once; every call would then fail, and count at its worst case."""
+    if ssl.create_default_context().cert_store_stats()["x509_ca"]:
+        return True
+    folder = ssl.get_default_verify_paths().capath   # read only when connecting, so not in the count
+    return bool(folder) and os.path.isdir(folder) and bool(os.listdir(folder))
 
 
 def _https_connection(timeout: float) -> http.client.HTTPConnection:
@@ -609,7 +665,9 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
         opening = spend_ledger.usd(auth.opening_balance_usd)
     except (ValueError, ArithmeticError) as exc:
         raise LiveGateRefused(f"the authorization's settings are not valid: {exc}") from None
-    _check_authorization(auth, config, now=(now or (lambda: datetime.now(timezone.utc)))(), state=state())
+    moment = (now or (lambda: datetime.now(timezone.utc)))()
+    _check_authorization(auth, config, now=moment, state=state())
+    _check_platform(auth, now=moment)
     secret = read_credential(credential_path)
     notes = _ledger_notes(credential_path)
     seen = [tip for tip in (_check_ledger_note(note, ledger_path) for note in notes) if tip is not None]
