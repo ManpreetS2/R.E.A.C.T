@@ -259,6 +259,12 @@ class SpendLedger:
             _, tip, torn = self._read()
             self._append({"event": "console_total_confirmed", "amount_usd": str(usd(amount))}, tip, torn)
 
+    def record_key_check(self, outcome: str) -> None:
+        """That the key is being checked, and what came of it. The check is free and changes no total."""
+        with _locked(self.path):
+            _, tip, torn = self._read()
+            self._append({"event": "key_check", "outcome": outcome}, tip, torn)
+
     def record_opening_balance(self, amount: Any, note: str) -> None:
         """Spending recorded elsewhere that counts toward the cumulative cap. Only into an unused ledger."""
         with _locked(self.path):

@@ -44,6 +44,11 @@ from rewardbench.blindplay import contract, model_gateway, model_providers as pr
 AUTHORIZATION_SCHEMA = "react.blindplay.live-authorization.v1"
 ANTHROPIC_HOST = "api.anthropic.com"
 MESSAGES_PATH = "/v1/messages"
+# Generates nothing and is documented as "free to use" (platform.claude.com/docs/en/build-with-claude/token-counting, read 2026-12-26).
+# The documentation does not say that about listing models, so the key is checked with this one.
+COUNT_TOKENS_PATH = "/v1/messages/count_tokens"
+KEY_CHECK_SECONDS = 30.0
+KEY_AGE_WARNING = timedelta(days=1)
 ANTHROPIC_VERSION = "2023-06-01"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_AUTHORIZATION_DAYS = 7
@@ -60,6 +65,9 @@ LEDGER_NOTE = "react-live-ledger.json"
 APPROVED_SESSION_CAP_USD = Decimal("0.50")
 APPROVED_CUMULATIVE_CAP_USD = Decimal("1.00")
 RECORDED_SPENDING_USD = Decimal("0.106019")
+# Only the smoke test may go through this gate (D7). The study needs its own reviewed change here, as it does for its cap (D10).
+APPROVED_MAX_EPISODES = 1
+APPROVED_MAX_MODEL_CALLS = 30
 REPOSITORY = Path(__file__).resolve().parents[3]
 # Protocol section 3 and D6 fix Windows. A Mac is allowed only once this decision, dated, is a paragraph of PROJECT.md.
 MAC_DECISION = (
@@ -182,6 +190,8 @@ def _check_authorization(auth: LiveAuthorization, config: model_gateway.GatewayC
         raise LiveGateRefused(f"the cumulative cap is above the approved ${APPROVED_CUMULATIVE_CAP_USD}")
     if spend_ledger.usd(auth.opening_balance_usd) < RECORDED_SPENDING_USD:
         raise LiveGateRefused(f"the opening balance is below the ${RECORDED_SPENDING_USD} this project has already recorded as spent")
+    if auth.max_episodes > APPROVED_MAX_EPISODES or auth.max_model_calls > APPROVED_MAX_MODEL_CALLS:
+        raise LiveGateRefused(f"only the smoke test is approved: {APPROVED_MAX_EPISODES} episode and at most {APPROVED_MAX_MODEL_CALLS} model calls")
     approved, expires = _utc(auth.approved_utc, "approved_utc"), _utc(auth.expires_utc, "expires_utc")
     if approved > now:
         raise LiveGateRefused("the authorization is dated in the future")
@@ -233,8 +243,6 @@ def _check_platform(auth: LiveAuthorization, *, now: datetime) -> None:
         raise LiveGateRefused(f"a live session may run only on Windows, not on {system or 'an unknown system'} (protocol section 3, D6). "
                               "Only the owner can allow the smoke test on a Mac, with the dated decision from "
                               "docs/LIVE_TRANSPORT_PREPARATION.md in PROJECT.md at the authorized commit")
-    if auth.max_episodes > PILOT_CANDIDATE["max_episodes"] or auth.max_model_calls > PILOT_CANDIDATE["max_model_calls"]:
-        raise LiveGateRefused("the owner's Mac decision covers only the smoke test: one episode and at most 30 model calls")
 
 
 def _refuse_ambient_credentials(environ: Mapping[str, str]) -> None:
@@ -455,6 +463,7 @@ def _https_connection(timeout: float) -> http.client.HTTPConnection:
 class AnthropicLiveTransport:
     """POST /v1/messages, one attempt per call. Construct only through ``open_gate``."""
     is_offline = False
+    reserves_upper_bound = True     # the gateway must reserve more than the bill can be, not the protocol's estimate
 
     def __init__(self, authorization: LiveAuthorization, secret: _Secret,
                  connection_factory: Callable[[float], http.client.HTTPConnection]) -> None:
@@ -465,6 +474,7 @@ class AnthropicLiveTransport:
         # recorded with every session: a rehearsal against a test server must never pass for a real model's session
         self.reaches_provider = connection_factory is _https_connection
         self.requests_sent = 0
+        self.key_checked = False
 
     def __repr__(self) -> str:
         return f"<AnthropicLiveTransport model={self.authorization.model_id} requests_sent={self.requests_sent}>"
@@ -477,14 +487,27 @@ class AnthropicLiveTransport:
             raise model_gateway.LiveCallsDisabled(f"refusing to send unexpected request fields: {sorted(extra)}")
         if wire_request.get("model") != self.authorization.model_id:
             raise model_gateway.LiveCallsDisabled("refusing to send a request for a model that was not authorized")
-        if self.requests_sent >= self.authorization.max_model_calls:
+        if self.requests_sent >= min(self.authorization.max_model_calls, APPROVED_MAX_MODEL_CALLS):
             raise model_gateway.LiveCallsDisabled("the authorized number of model calls has been used")
         self.requests_sent += 1
+        return self._post(MESSAGES_PATH, wire_request, timeout)
+
+    def check_key(self, timeout: float = KEY_CHECK_SECONDS) -> providers.TransportResponse:
+        """One free request that generates nothing, to learn whether the key and the model work. Allowed once."""
+        if model_gateway.LIVE_CALLS_PERMITTED is not True:
+            raise model_gateway.LiveCallsDisabled(DISABLED_MESSAGE)
+        if self.key_checked:
+            raise model_gateway.LiveCallsDisabled("the key has already been checked")
+        self.key_checked = True
+        return self._post(COUNT_TOKENS_PATH, {"model": self.authorization.model_id, "messages": [{"role": "user", "content": "Key check."}]},
+                          timeout)
+
+    def _post(self, path: str, wire_request: dict[str, Any], timeout: float) -> providers.TransportResponse:
         body = json.dumps(wire_request).encode("utf-8")
         headers = {"Authorization": self._secret.header(), "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
         connection = self._connect(timeout)
         try:
-            connection.request("POST", MESSAGES_PATH, body=body, headers=headers)
+            connection.request("POST", path, body=body, headers=headers)
             response = connection.getresponse()
             raw = response.read(MAX_RESPONSE_BYTES + 1)
             received = {k.lower(): v for k, v in response.getheaders()}
@@ -510,6 +533,35 @@ class LiveSession:
     adapter: providers.AnthropicMessagesAdapter
     transport: AnthropicLiveTransport
     ledger: spend_ledger.SpendLedger
+    credential_age: timedelta = timedelta(0)
+
+
+_KEY_PROBLEMS = {
+    401: "Anthropic does not accept this key: it was deleted, has expired or was not copied completely. Create a new key and store it again",
+    402: "Anthropic reports a billing problem. Check the credit in the Console",
+    403: "this key may not be used for this. Check in the Console that it belongs to the right workspace",
+    404: "the model is not available to this key. Check the workspace in the Console",
+}
+
+
+def check_key(session: LiveSession) -> None:
+    """Refuse a key that does not work before it uses up the approval. Free, logged, one attempt, only after the confirmation."""
+    unused = "Nothing was spent, no model was called, and this approval can still be used"
+    session.ledger.record_key_check("sending")
+    try:
+        response = session.transport.check_key()
+    except (OSError, http.client.HTTPException) as exc:
+        session.ledger.record_key_check(f"no answer: {type(exc).__name__}")
+        raise LiveGateRefused(f"the key could not be checked ({type(exc).__name__}). {unused}. Check the internet connection and start again") from None
+    counted = response.body.get("input_tokens") if isinstance(response.body, dict) else None
+    accepted = response.status == 200 and type(counted) is int
+    session.ledger.record_key_check(f"accepted ({response.status})" if accepted else f"not accepted ({response.status})")
+    if accepted:
+        return
+    if 400 <= response.status < 500 and response.status not in (408, 409, 429):
+        why = _KEY_PROBLEMS.get(response.status, "Anthropic refused the free test request. Check the key, the credit and the spend limits in the Console")
+        raise LiveGateRefused(f"{why} (status {response.status}). {unused}")
+    raise LiveGateRefused(f"the key could not be checked: Anthropic answered with status {response.status}. {unused}. Start again later")
 
 
 def _open_ledger(path: Path, opening: Decimal) -> spend_ledger.SpendLedger:
@@ -669,8 +721,9 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
     _check_authorization(auth, config, now=moment, state=state())
     _check_platform(auth, now=moment)
     secret = read_credential(credential_path)
+    age = timedelta(seconds=moment.timestamp() - Path(credential_path).stat().st_mtime)
     notes = _ledger_notes(credential_path)
     seen = [tip for tip in (_check_ledger_note(note, ledger_path) for note in notes) if tip is not None]
     ledger = _open_ledger(ledger_path, opening)
     _remember_ledger(ledger, notes, seen)
-    return LiveSession(auth, config, adapter, AnthropicLiveTransport(auth, secret, connection_factory), ledger)
+    return LiveSession(auth, config, adapter, AnthropicLiveTransport(auth, secret, connection_factory), ledger, age)

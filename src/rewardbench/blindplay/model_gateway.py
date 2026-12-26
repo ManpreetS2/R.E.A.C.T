@@ -41,6 +41,8 @@ GATEWAY_SCHEMA = "react.blindplay.gateway.v1"
 LOCAL_PROVIDER_ID = "local-openai"   # the only provider a LoopbackLocalTransport may serve (Track B)
 TOOL_RESULT_COUNTERS = ("episode", "episode_frame", "episode_frame_budget", "max_episodes", "frames_advanced",
                         "episode_ended", "session_over")
+# What a provider adds to a request with tools: 286 tokens for claude-haiku-5-5 (pricing page, 2026-12-26), rounded up.
+PROVIDER_OVERHEAD_TOKENS = 1024
 OMITTED_IMAGE_NOTE = "[earlier screenshot omitted]"
 NO_TOOL_NOTE = "Use a tool to continue."
 ENDED_MESSAGE = "the model session has ended"
@@ -471,6 +473,13 @@ class VisionGateway:
     def _worst_case(self, estimate: int) -> Decimal:
         return self.config.pricing.cost(providers.Usage(estimate, self.config.max_output_tokens))
 
+    def input_tokens_upper_bound(self, request: dict[str, Any], wire_bytes: bytes) -> int:
+        """More input tokens than any tokenizer can make of this request: one per byte sent, except for the pictures, which are
+        counted by size. Everything is counted, names and brackets included, so the separators a provider adds are covered."""
+        pictures = [len(p["base64"]) for m in request["messages"] for p in m["content"] if p["type"] == "image"]
+        per_picture = max(self.config.image_tokens_upper_bound, -(-self.config.image_width // 28) * -(-self.config.image_height // 28))
+        return len(wire_bytes) - sum(pictures) + len(pictures) * per_picture + PROVIDER_OVERHEAD_TOKENS
+
     # ------------------------------------------------------------------ turn
     def turn(self) -> dict[str, Any]:
         """One model reply. Returns only the tool calls the player must execute. Raises ``GatewayStopped`` at the end."""
@@ -527,7 +536,12 @@ class VisionGateway:
         wire_bytes = json.dumps(wire, sort_keys=True).encode("utf-8")
         if len(wire_bytes) > self.config.max_request_bytes:
             raise self.stop("request_size_limit")
-        worst = self._worst_case(estimate)
+        worst, limits = self._worst_case(estimate), {"estimated_input_tokens": estimate}
+        if getattr(self.transport, "reserves_upper_bound", False):
+            # The protocol's estimate above is not a bound. With real money the reservation is one: all input at the dearest rate.
+            bound = self.input_tokens_upper_bound(request, wire_bytes)
+            worst = max(worst, self.config.pricing.cost(providers.Usage(0, self.config.max_output_tokens, cache_write_tokens=bound)))
+            limits["input_tokens_upper_bound"] = bound
         call = self.counts["model_calls"] + 1
         shown = [{**{k: v for k, v in m.items() if k != "content"},
                   "content": [{k: v for k, v in p.items() if k != "base64"} for p in m["content"]]} for m in request["messages"]]
@@ -535,12 +549,12 @@ class VisionGateway:
                                   "system": request["system"], "tools": [t["name"] for t in self.tools],
                                   "tools_sha256": self.tools_sha256, "messages": shown,
                                   "wire_sha256": hashlib.sha256(wire_bytes).hexdigest(), "wire_bytes": len(wire_bytes),
-                                  "estimated_input_tokens": estimate, "worst_case_usd": str(worst)}
+                                  **limits, "worst_case_usd": str(worst)}
         try:
             reservation = self.ledger.reserve(session=self.session_id, call=call, worst_case=worst,
                                               session_cap=self.config.session_cap_usd,
                                               cumulative_cap=self.config.cumulative_cap_usd,
-                                              detail={"wire_sha256": record["wire_sha256"], "estimated_input_tokens": estimate,
+                                              detail={"wire_sha256": record["wire_sha256"], **limits,
                                                       "max_output_tokens": self.config.max_output_tokens})
         except spend_ledger.BudgetExceeded as exc:
             self.counts["budget_refusals"] += 1
@@ -642,6 +656,9 @@ class VisionGateway:
             raise self.stop("output_limit_violated")
         if usage.total_input_tokens > self.config.max_context_tokens:
             raise self.stop("context_limit_exceeded_by_provider_count")
+        bound = record.get("input_tokens_upper_bound")
+        if bound is not None and (charged > worst or usage.total_input_tokens > bound):
+            raise self.stop("charge_above_reservation")   # the bound does not hold, so nothing more may be spent
         if reply.stop == "refusal":
             raise self.stop("provider_refusal")
         self._consecutive_errors = 0

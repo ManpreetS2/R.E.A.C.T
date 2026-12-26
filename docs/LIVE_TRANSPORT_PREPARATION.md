@@ -49,7 +49,8 @@ ledger assumes worst case); the minimum credit purchase.
 **Estimated cost of the pilot** (an estimate, not a measurement): each call has about 4,800 tokens of images, 500 of tools and overhead,
 and up to about 4,000 of history, with thinking off and short replies. That is about $0.001 per call, so **about $0.03 for 30 calls**. The
 gateway's own reservations are higher, about $0.002 per call at that size, so about $0.06 is what it would plan for. Its absolute ceiling
-per call at the context limit is about $0.01. The $0.50 cap should not bind.
+per call at the context limit is about $0.01. The $0.50 cap should not bind. (Since 2026-12-26 the smoke test reserves a stricter bound, about
+$0.15 at most for 30 calls with short replies; see "What each paid call reserves".)
 
 ## Incompatibilities with the protocol
 
@@ -117,11 +118,24 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 1 | `LIVE_CALLS_PERMITTED` True, in a reviewed commit | **Now.** Nothing else is even read |
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
-| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, opening balance below $0.106019, checkout dirty or not at the authorized commit |
+| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, more than 1 episode or 30 model calls (also with a recomputed hash), opening balance below $0.106019, checkout dirty or not at the authorized commit |
 | 5 | Windows | Any other system. A Mac passes only with the owner's exact, dated decision ([wording](#the-same-steps-on-a-mac)) in `PROJECT.md` at the authorized commit, and only for one episode and at most 30 calls |
 | 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
 | 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
 | 8 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
+
+**Then the key is checked for free.** One request to `/v1/messages/count_tokens` goes out after the sentence and before the approval is used. It
+generates nothing, and the [documentation](https://platform.claude.com/docs/en/build-with-claude/token-counting) calls it "free to use" (read on
+2026-12-26; it does not say that about listing models). It is sent once and logged in the ledger, without the key. If the key is refused or there
+is no clear answer, nothing starts and the approval can still be used. It cannot show whether there is credit on the account. A key file older
+than a day only gets a warning with its age.
+
+**What each paid call reserves.** One token per byte sent, 1,600 per picture (1,196 documented) and 1,024 for what the provider adds (286
+documented), all at the dearest input price (a one-hour cache write, twice the normal price), plus the full 2,048 output tokens. If that would
+pass $0.50 or $1.00, the call is not made. If the provider still reports more, the run stops at once (`charge_above_reservation`). A normal
+episode keeps all 30 calls: with 300 characters of text per move the reservations grow from $0.0018 to $0.0076 a call, $0.15 for all 30 together,
+even if every call cost all of it. The protocol (section 6, Money) still describes the looser estimate, which now only decides the context limit
+and offline runs. **This needs a decision before the study.**
 
 After that, the gateway requires the transport to be bound to the exact configuration hash and to a live ledger. The transport re-checks the flag on every send and refuses unexpected request
 fields, any other model, and calls beyond the authorized number.
@@ -315,7 +329,7 @@ git status --short
 
 First it checks, before any question and for free, that the player's sandbox and the game's browser start, that Python can recognise Anthropic's server, that `--out` is unused, that no other key is visible to the
 player's sandbox, and that this authorization was not used before. Then it asks for the Console total (next section), then for the exact sentence it
-shows. Typing that sentence uses up the approval, before the first call: the ledger records it, and so does a small file in your home folder,
+shows. After that sentence one free request checks the key. A key that does not work ends in `REFUSED` and uses nothing up. Then the approval is used up, before the first paid call: the ledger records it, and so does a small file in your home folder,
 `.react-live-approval-<time>.used`. Keep that file. If either cannot be written, nothing starts. To stop halfway, press Ctrl+C once.
 
 How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no money):
@@ -324,7 +338,8 @@ How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no mon
 | --- | --- |
 | `REFUSED: ...` | It did not start and called nothing. Correct what the line says and run step 8 again |
 | `"stop_reason": "session_over"` or `"model_call_limit"` | A complete attempt |
-| `"provider_rejected_401"` | Anthropic refused the key. Check it in the Console |
+| `"provider_rejected_401"` | Anthropic refused the key after the free check had passed. Check it in the Console |
+| `"charge_above_reservation"` | Anthropic reported more than the program had calculated as the most possible. Report it before any other run |
 | `"provider_rejected_402"` | No credit left on the account |
 | `"consecutive_provider_errors"` | Three failures in a row: a rate limit, an overload, or broken or missing answers |
 | `"budget_exhausted_session"` or `"budget_exhausted_cumulative"` | The next call could have passed $0.50, or $1.00 in total, so it was not made |

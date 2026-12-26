@@ -7,7 +7,7 @@
 ``template`` prints the provisional authorization for the owner to review, change and fill in. Printing it approves nothing.
 ``run`` needs an open gate (see ``live_transport``) and then a person at a real terminal, who types the total already spent
 according to the provider's Console (local files cannot show every lost record) and then an exact sentence, so no
-script or automated agent can start spending on its own.
+script or automated agent can start spending on its own. Then one free request checks the key, before the approval is used up.
 """
 
 from __future__ import annotations
@@ -180,6 +180,12 @@ def check_ready(session: live_transport.LiveSession, out: Path) -> None:
         raise refused(f"the game's browser does not start ({type(exc).__name__}). Install it with: python -m playwright install chromium") from None
 
 
+def warn_about_an_old_key(session: live_transport.LiveSession, *, stderr: TextIO) -> None:
+    if session.credential_age > live_transport.KEY_AGE_WARNING:
+        days = session.credential_age.days
+        stderr.write(f"WARNING: the key file is {days} day{'s' if days > 1 else ''} old. If you made a new key since, stop with Ctrl+C and store that one.\n")
+
+
 def explain_stop(exc: BaseException, session: live_transport.LiveSession, *, out: Path, ledger_path: Path, stderr: TextIO) -> None:
     """The session broke off without its report. Say what counts and what to do, instead of a traceback."""
     stderr.write(f"\nSTOPPED: the session broke off ({type(exc).__name__}: {model_gateway.redact(exc, 300)}). No further call is made.\n"
@@ -239,11 +245,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         session = live_transport.open_gate(authorization_path=args.authorization, credential_path=args.credential, ledger_path=args.ledger)
+        warn_about_an_old_key(session, stderr=sys.stderr)
         check_ready(session, args.out)
         confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
         require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
+        live_transport.check_key(session)
     except KeyboardInterrupt:
-        print("\nREFUSED: stopped before the start. Nothing was sent or spent, and this approval can still be used", file=sys.stderr)
+        print("\nREFUSED: stopped before the start. No model was called, nothing was spent, and this approval can still be used", file=sys.stderr)
         return 3
     except OSError as exc:
         print(f"REFUSED: a file could not be read or written: {type(exc).__name__}: {exc}", file=sys.stderr)

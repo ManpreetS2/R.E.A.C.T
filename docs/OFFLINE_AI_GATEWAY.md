@@ -114,6 +114,7 @@ Defaults are the P1 proposals. All are fixed for a session and hashed into its r
 **The cap check is on the worst case, before the call, and the reservation is on disk before the provider is contacted.**
 
 1. Estimate input tokens deliberately high (about 2 characters per token for text and schemas, 1,600 per image).
+   The live smoke test reserves a real upper bound instead (`docs/LIVE_TRANSPORT_PREPARATION.md`).
 2. Worst case = estimate at the input rate + the output limit at the output rate.
 3. `ledger.reserve` holds the lock, re-reads and verifies the whole ledger, and either fsyncs a reservation or raises
    `BudgetExceeded`. On refusal no call is made and the session stops.
