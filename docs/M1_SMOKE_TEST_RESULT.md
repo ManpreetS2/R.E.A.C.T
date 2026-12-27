@@ -3,7 +3,8 @@
 > **Technical smoke test; not a study session; not pre-registered; excluded from all study analyses; reported in full.**
 > One session, one unfinished flight. It says whether the connection works. It supports no statement about what the model is capable of.
 
-**M1 is not marked as earned yet: the check against the provider Console is pending.** `docs/COMPLETION_MILESTONES.json` is unchanged.
+**M1 is earned (10 points): the owner decided so on 2026-12-27**, answering "Mark it complete" in the project chat. That covers the milestone only. It approves
+nothing about the study.
 
 The figures come from the program's output on the owner's Windows PC, as reported by the owner's side. The raw records stay there and are not in this repository.
 
@@ -32,7 +33,7 @@ The code on `main` computes the same `config_sha256` and `tools_sha256` for the 
 | --- | --- |
 | (a) A valid tool call from a real screenshot | Met: 51 executed, none rejected |
 | (b) The game advances | Met: 1,165 frames |
-| (c) The ledger agrees with the Console | **Pending.** On the evening of the test the Console still showed $0 for the workspace. Its report may lag; look again a day later |
+| (c) The ledger agrees with the Console | Met, as far as the reading goes: on 2026-12-27 the owner read **"About 4 cents"** for the `react-smoke` key in the Console. The ledger has $0.0364582, which rounds to 4 cents. This is an approximate reading by a person, not an exact match. On the evening of the test the Console still showed $0 |
 
 ## Was there a technical defect?
 
@@ -43,7 +44,10 @@ rejection or parse error was reported. The rest is foreseen by the protocol:
 * A reply without a tool call gets the fixed text `Use a tool to continue.`, counts as a call, and ends a session only after 10 in a row (sections 7 and 10).
 
 So nothing may be changed because of this test. How the model played, how often it wrote instead of acting and how many calls it used are not reasons to
-change the prompt, keys, effort, thinking or budgets. If the Console total turns out to differ from the ledger, this has to be looked at again.
+change the prompt, keys, effort, thinking or budgets. The Console reading gives no reason to correct the ledger. If an exact figure ever differs from it, this has
+to be looked at again.
+
+The live flag was True only in the reviewed commit above. Its pull request (#92) was closed without merging, and `LIVE_CALLS_PERMITTED` is `False` on `main`.
 
 **One fault outside the session:** the video tool saved numbered pictures instead of a video, because `imageio` and `imageio-ffmpeg` were not installed, and
 did not say so clearly. It now says `NOT A VIDEO` with the install command, and `--require-video` refuses at the start. The evidence was not affected.

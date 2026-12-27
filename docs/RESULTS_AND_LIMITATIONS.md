@@ -1,7 +1,7 @@
 # R.E.A.C.T. results and limitations (DRAFT)
 
 > **DRAFT, PENDING THE FORMAL STUDY. This is not the final M7 document.**
-> No AI has played the blind-visual game, so **no AI result exists** and this file makes no claim about AI performance or learning. It only collects what the repository already proves, so the owner can review it early. Milestone M7 (`docs/COMPLETION_MILESTONES.json`) stays open and unscored; research acceptance is the owner's. Nothing here changes any milestone points or status.
+> An AI has made one technical test flight in the blind-visual game (30 calls, 1,165 frames, no landing and no crash). It is not a study result, so **no AI study result exists** and this file makes no claim about AI performance or learning. It only collects what the repository already proves, so the owner can review it early. Milestone M7 (`docs/COMPLETION_MILESTONES.json`) stays open and unscored; research acceptance is the owner's. Nothing here changes any milestone points or status.
 
 Every number below names the file it comes from. Nothing is estimated. If a number is not in a cited file, it is not in this document. Paths starting `baseline-results/` mean `baseline-results/2026-12-18-ba902d95/`.
 
@@ -9,7 +9,7 @@ Every number below names the file it comes from. Nothing is estimated. If a numb
 
 The project's main goal (`PROJECT.md` section 0.1) is to test whether an AI told only "Land the rocket" can learn to play the original ApolloLander game from screenshots and bounded keyboard actions, with no hidden game variables and no hand-written flight controller.
 
-The only blind-visual measurement that exists so far is the set of **14 official non-AI scripted baselines**, recorded once on 2026-12-18 on the owner's Windows PC (`PROJECT.md`, section "2026-12-18 baseline result"; `baseline-results/README.md`):
+The only blind-visual comparison data that exists so far is the set of **14 official non-AI scripted baselines**, recorded once on 2026-12-18 on the owner's Windows PC (`PROJECT.md`, section "2026-12-18 baseline result"; `baseline-results/README.md`):
 
 - Run commit `ba902d95041d4b6fc0021fda12da030b14977e80`; accepted protocol commit `c6506406d5686d1cabf090d4f353a038eb19d504`; plan hash `bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd` (`PROJECT.md`, same section). The summary headers match: `keyset.v2`, game seed 0, 10 planned episodes per run (`baseline-results/summaries/*.json`, field `header` and `completeness.planned_episodes`).
 - Three scripted players that look at no screenshot (protocol P1 v1, `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` section 9): `idle` (presses nothing), `key-sweep` (each allowed key in turn, then a pause), `seeded-random` (random keys, script seeds 0 to 4). That is 7 runs per condition.
@@ -61,13 +61,13 @@ What it cannot claim, by the protocol's own rules (protocol section 2):
 - Nothing from the smoke test, which is excluded from study analyses (protocol section 2, rule 7).
 - No claim that the model reads the game screen unless its own visible text shows it (protocol section 2, rule 4).
 
-Because no AI session exists, this section describes limits on a future claim. It does not report one.
+The only AI session so far is the excluded smoke test, so this section describes limits on a future claim. It does not report one.
 
 ## 4. Threats to validity
 
 From the documents, not new analysis.
 
-1. **No AI data.** The comparison the project exists for has one side missing (section 5).
+1. **No AI study data.** The one technical test flight is excluded from the study by the protocol. The comparison the project exists for has one side missing (section 5).
 2. **Weak control.** The baselines do not look at the screen and tune nothing; they show "what blind input produces" and "are not controllers" (protocol section 9). That all of them crash shows only that blind input is not enough. It does not show how hard the task is for an AI.
 3. **Baselines are not independent samples.** Script state carries across episodes within a run, `idle` is one identical episode repeated, and the two conditions share the same play (protocol section 9; section 2 above). No run or episode count may be treated as n = 70 or n = 140.
 4. **One fixed start.** Game seed 0 and a fixed start in every episode (protocol section 9). Nothing here generalises to other starts.
@@ -82,11 +82,11 @@ From the documents, not new analysis.
 ## 5. What is NOT yet done
 
 - **M3 baselines: done.** The owner marked M3 as earned on 2026-12-21 (issue #65); see `docs/COMPLETION_MILESTONES.json`. The raw run files stay private and were not re-hashed for that decision.
-- **M1, real-provider smoke test: not run.** Not authorised; needs owner-only billing, key, reviewed flag commit and terminal confirmation (`docs/COMPLETION_MILESTONES.json`, M1). `LIVE_CALLS_PERMITTED` stays False.
+- **M1, real-provider smoke test: done** on 2026-12-26 and marked by the owner on 2026-12-27. One AI flight, 30 calls, 1,165 frames, ended by the call limit with no landing and no crash. It shows that the connection works and nothing about how well an AI plays (`docs/M1_SMOKE_TEST_RESULT.md`). `LIVE_CALLS_PERMITTED` is False.
 - **M4, pre-registration: not done** (`docs/COMPLETION_MILESTONES.json`, M4 "Not started"; protocol section 14, "Not done, and not authorized by anything so far").
-- **M5, the formal 10-episode blind study: not run** and not authorised; cumulative cap $1.00 including $0.106019 already spent (`docs/COMPLETION_MILESTONES.json`, M5).
+- **M5, the formal 10-episode blind study: not run** and not authorised; cumulative cap $1.00, of which the ledger counts $0.1424772 (`docs/COMPLETION_MILESTONES.json`, M5).
 - **M6, replay verification of study episodes, and M8, footage from the study: blocked by M5** (same file).
-- **No AI result exists.** `PROJECT.md` section 0.2 ("Blind screenshot-and-keyboard original-game player") states "no AI player has run".
+- **No AI study result exists.** `PROJECT.md` section 0.2 ("Blind screenshot-and-keyboard original-game player") still says "no AI player has run", which was written before M1.
 - **Final M7 text:** chronological study results with hashes and the final limitations section can only be written after M5 and M6 (`docs/COMPLETION_MILESTONES.json`, M7 criterion), and needs owner review.
 - **No release.** No v1 tag or release until study results exist (owner, issue #65, 2026-12-21).
 
@@ -102,5 +102,5 @@ These concern the separate historical track: a language model editing the parame
 ## 7. Before this draft can become the M7 document
 
 1. Done 2026-12-21: the owner marked M3 as earned in `docs/COMPLETION_MILESTONES.json`.
-2. The formal study (M1, M4, M5) is authorised and run by the owner, then replay-verified (M6).
+2. M1 is done. The pre-registration and the formal study (M4, M5) are authorised and run by the owner, then replay-verified (M6).
 3. Add a chronological results section with file hashes, a table of AI landings beside the per-run baselines in section 2, and the final limitations; remove the DRAFT banner only on the owner's review.

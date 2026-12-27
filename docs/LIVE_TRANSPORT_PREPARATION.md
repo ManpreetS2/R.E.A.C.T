@@ -1,6 +1,6 @@
 > **Superseded in parts (Mission 019, 2026-11-05).** Current sources: `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` (the consolidated text), `PROJECT.md` §0.3 ("P1 v1 owner decisions — 2026-11-05") and `docs/MISSION_018_OWNER_AMENDMENTS.md`. The body below is kept as the historical record of that mission (apart from the Mission 018 credential-check updates and the baselines note before "Remaining limitations").
 >
-> Outdated in the body below: the status line "approves nothing" and every "Proposed" cell in the provisional-candidate table (model, effort, thinking `disabled`, platform, 1 episode / 30 calls, caps $0.50 / $1.00 are now owner-approved research settings with no execution authority); the closing "Owner decisions" list and the section "Owner decisions" (thinking, effort, smoke test versus pre-registered session, keyset, provider and caps, transport are decided as research settings; billing, the flag and the off-machine backup remain open owner-only actions, D15); Incompatibility 3's "would need that ordering amended" (decided: an excluded smoke test after any approved baselines, before pre-registration); the test counts (890/881); and the references to draft protocol sections as the governing text (the governing text is the candidate protocol). The credential-file row and limitation were already updated in Mission 018. Still true: the real endpoint is untested, `LIVE_CALLS_PERMITTED = False`, no key exists.
+> Outdated in the body below: the status line "approves nothing" and every "Proposed" cell in the provisional-candidate table (model, effort, thinking `disabled`, platform, 1 episode / 30 calls, caps $0.50 / $1.00 are now owner-approved research settings with no execution authority); the closing "Owner decisions" list and the section "Owner decisions" (thinking, effort, smoke test versus pre-registered session, keyset, provider and caps, transport are decided as research settings; billing, the flag and the off-machine backup remain open owner-only actions, D15); Incompatibility 3's "would need that ordering amended" (decided: an excluded smoke test after any approved baselines, before pre-registration); the test counts (890/881); and the references to draft protocol sections as the governing text (the governing text is the candidate protocol). The credential-file row and limitation were already updated in Mission 018. Still true: `LIVE_CALLS_PERMITTED = False`. Since 2026-12-26 the real endpoint has been used once, for the M1 technical test flight (`docs/M1_SMOKE_TEST_RESULT.md`), so the status line below is history.
 
 # Live transport preparation (Mission 015B)
 
@@ -591,7 +591,7 @@ stops below 80 calls come from the 90,000-token check on what the provider repor
 ### Estimate from the real smoke test (M1, 2026-12-26)
 
 **An estimate from one unfinished flight, not a result.** M1 made 30 calls with 51 actions, 1,165 frames, 335,002 input and 5,916 output tokens for
-$0.0364582. $0.8575228 is left, so that would be the study's session cap. The Console check is still open and could change it.
+$0.0364582. $0.8575228 is left, so that would be the study's session cap. The owner read "About 4 cents" in the Console on 2026-12-27, which fits the ledger.
 
 | Question | Estimate |
 | --- | --- |
