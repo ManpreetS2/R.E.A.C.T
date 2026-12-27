@@ -61,11 +61,14 @@ def ready(owner, api, live_flag, monkeypatch, tmp_path, capsys):
             "expires_utc": (now + timedelta(days=1)).isoformat(), "pricing_verified_utc": now.isoformat()}
     owner["authorization"].write_text(json.dumps(form), encoding="utf-8")
     text = {"project": _project(form)}
-    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: text["project"] if commit == STUDY_COMMIT else None)
+    versions = {}       # of PROJECT.md in other commits. Without any, the study's commit is the one that added the record
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: text["project"] if commit == STUDY_COMMIT else
+                        versions.get(commit, "# Project\n" if commit == PREREGISTERED else None))
+    monkeypatch.setattr(lt, "_main_commits", lambda auth: ([*versions, STUDY_COMMIT], STUDY_COMMIT), raising=False)     # real commits: see below
     code = {"changed": {"PROJECT.md", lt.FLAG_FILE}, PREREGISTERED: FLAG_OFF, STUDY_COMMIT: FLAG_ON}
     monkeypatch.setattr(lt, "_changed_files", lambda old, new: code["changed"] if (old, new) == (PREREGISTERED, STUDY_COMMIT) else None)
     monkeypatch.setattr(lt, "_committed_file", lambda commit, name: code.get(commit) if name == lt.FLAG_FILE else None)
-    return SimpleNamespace(owner=owner, smoke=smoke, form=form, text=text, code=code, tmp=tmp_path, api=api, monkeypatch=monkeypatch, capsys=capsys)
+    return SimpleNamespace(owner=owner, smoke=smoke, form=form, text=text, code=code, versions=versions, tmp=tmp_path, api=api, monkeypatch=monkeypatch, capsys=capsys)
 
 
 def _project(form):
@@ -512,9 +515,58 @@ def test_the_pre_registered_commit_must_be_the_one_in_the_record(ready):
             _open(ready)
 
 
+RECORDED = "b" * 40
+
+
+def test_the_study_decision_may_follow_the_record(ready):
+    ready.versions[RECORDED] = ready.text["project"].replace(f"> {lt.STUDY_DECISION.replace('YYYY-MM-DD', '2026-12-01')}\n\n", "")
+    assert ready.versions[RECORDED] != ready.text["project"]
+    _open(ready)
+
+
+@pytest.mark.parametrize("change", [
+    lambda text: text + "\nOn 2026-12-02, I withdraw the study decision.\n", lambda text: text + "\n" + lt.code_line("e" * 40) + "\n",
+    lambda text: text.replace("# Project", "# Another project"), lambda text: "Not valid any more:\n\n" + text,
+    lambda text: text + "\n> " + lt.STUDY_DECISION.replace("YYYY-MM-DD", "2999-01-01") + "\n"])
+def test_nothing_else_in_the_project_file_may_change_after_the_record(ready, change):
+    ready.versions[RECORDED] = ready.text["project"]
+    _open(ready)
+    ready.text["project"] = change(ready.text["project"])
+    with pytest.raises(lt.LiveGateRefused, match=f"changed after the commit that added the pre-registration, {RECORDED}"):
+        _open(ready)
+
+
+def test_a_record_that_names_two_commits_is_refused(ready):
+    ready.text["project"] += lt.code_line("e" * 40) + "\n"
+    with pytest.raises(lt.LiveGateRefused, match="names the study's code 2 times"):
+        _open(ready)
+
+
+def test_an_older_record_may_stay_but_only_the_newest_counts(ready):
+    old = lt.code_line("e" * 40)
+    ready.versions[PREREGISTERED] = f"# Project\n\n{old}\n"
+    ready.text["project"] = ready.text["project"].replace("# Project\n", f"# Project\n\n{old}\n")
+    _open(ready)
+
+
+def test_a_record_git_cannot_find_is_refused(ready):
+    ready.monkeypatch.setattr(lt, "_main_commits", lambda auth: ([], STUDY_COMMIT))
+    with pytest.raises(lt.LiveGateRefused, match="does not show which commit of main added"):
+        _open(ready)
+
+
+def test_the_run_shows_this_computer_before_the_first_question(ready):
+    ready.monkeypatch.setattr(live_session, "check_sandbox", lambda: "f" * 64)
+    ready.monkeypatch.setattr(live_session, "check_browser", lambda: "160.0.1.2")
+    code, server, shown = _run(ready, ready.tmp / "study", typed="stop\n")
+    assert code == 3 and server.requests == []
+    for wanted in (f"Runtime-image digest: {'f' * 64}", f"Platform (OS build): {live_session.platform.platform()}", "Chromium build: 160.0.1.2, Playwright "):
+        assert wanted in shown.out and shown.out.index(wanted) < shown.out.index("Counted so far")
+
+
 def test_the_comparison_reads_real_commits(tmp_path, monkeypatch):
     def git(*args):
-        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false", *args], cwd=tmp_path, check=True,
+        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True,
                               capture_output=True, text=True).stdout.strip()
 
     def commit(**files):
@@ -537,6 +589,200 @@ def test_the_comparison_reads_real_commits(tmp_path, monkeypatch):
         check(old, "0" * 40)
     real = (t.PACKAGE.parents[2] / lt.FLAG_FILE).read_text(encoding="utf-8")
     assert real.count(lt.FLAG_LINE.format(False)) + real.count(lt.FLAG_LINE.format(True)) == 1
+
+
+DECISION = "\n> " + lt.STUDY_DECISION.replace("YYYY-MM-DD", "2026-12-01") + "\n"
+
+
+class Repo:
+    """Real commits: ``main`` as on GitHub, seen as ``origin/main``, and the flag commit on its own branch."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        folder.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.commit(**{lt.FLAG_FILE: FLAG_OFF, "PROJECT.md": "# Project\n\nCap: $1.00.\n"})
+        self.code = self.git("rev-parse", "HEAD")
+        self.recorded = f"# Project\n\nCap: $1.00.\n\n{lt.code_line(self.code)}\n"
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.folder, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, **files):
+        for name, text in files.items():
+            path = self.folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def project(self, text):
+        return self.commit(**{"PROJECT.md": text})
+
+    def merged(self, *texts, squash=False):
+        """A pull request with one commit for each text, merged into main."""
+        self.git("switch", "-q", "-C", "pr", "main")
+        for text in texts:
+            self.project(text)
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", *(["--squash"] if squash else ["--no-ff", "-m", "merge"]), "pr")
+        if squash:
+            self.git("commit", "-q", "-m", "squashed")
+
+    def flag(self, start="main"):
+        self.git("switch", "-q", "-C", "live", start)
+        return self.commit(**{lt.FLAG_FILE: FLAG_ON})
+
+    def check(self, new, *, code=None, fetched="main"):
+        if fetched:
+            self.git("update-ref", "refs/remotes/origin/main", fetched)
+        auth = SimpleNamespace(preregistered_commit=code or self.code, git_commit=new)
+        lt._check_code(auth)
+        lt._check_record(auth, now=datetime.now(timezone.utc))
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    made = Repo(tmp_path / "repo")
+    monkeypatch.setattr(lt, "REPOSITORY", made.folder)
+    return made
+
+
+@pytest.mark.parametrize("flow", ["record, then decision", "together", "squashed record, merged decision", "merged with corrections", "CRLF", "again"])
+def test_the_documented_ways_to_pre_register_work(repo, flow):
+    both = repo.recorded + DECISION
+    code = None
+    if flow == "together":
+        repo.project(both)
+    elif flow == "squashed record, merged decision":
+        repo.merged(repo.recorded + "draft\n", repo.recorded, squash=True)
+        repo.merged(both)
+    elif flow == "merged with corrections":
+        repo.merged(repo.recorded + "draft\n", repo.recorded)
+        repo.merged(both)
+    elif flow == "CRLF":
+        repo.project(repo.recorded)
+        repo.project(both.replace("\n", "\r\n"))
+    else:
+        repo.project(repo.recorded)
+        repo.project(both)
+    if flow == "again":     # something changed, so the owner pre-registered from the new commit and decided again
+        code = repo.project(repo.recorded.replace("$1.00", "$0.90"))
+        repo.project(repo.recorded.replace("$1.00", "$0.90") + "\n" + lt.code_line(code) + "\n" + DECISION)
+    repo.check(repo.flag(), code=code)
+
+
+@pytest.mark.parametrize("change", ["\nOn 2026-12-02, I withdraw the study decision.\n", "cap", "\n" + lt.code_line("e" * 40) + "\n", "\n## Study decision\n" + DECISION])
+@pytest.mark.parametrize("merged", [False, True])
+def test_a_later_change_on_main_is_refused(repo, change, merged):
+    repo.project(repo.recorded)
+    text = repo.recorded.replace("$1.00", "$2.00") if change == "cap" else repo.recorded + change
+    repo.merged(text) if merged else repo.project(text)
+    with pytest.raises(lt.LiveGateRefused, match="changed after the commit that added"):
+        repo.check(repo.flag())
+
+
+def test_a_change_on_main_after_the_flag_commit_is_refused_too(repo):
+    repo.project(repo.recorded + DECISION)
+    flag = repo.flag()
+    repo.check(flag)
+    repo.git("switch", "-q", "main")
+    repo.project(repo.recorded + DECISION + "\nOn 2026-12-02, I withdraw this.\n")
+    with pytest.raises(lt.LiveGateRefused, match="changed after the commit that added"):
+        repo.check(flag)
+
+
+@pytest.mark.parametrize("later", ["\nI withdraw the study decision.\n", "cap"])
+def test_main_merged_into_the_flag_branch_is_refused(repo, later):
+    """The reviewer's first case: seen from the flag branch, one merge added the record and its change together."""
+    flag = repo.flag(repo.code)
+    repo.git("switch", "-q", "main")
+    repo.project(repo.recorded + DECISION)
+    repo.project(repo.recorded.replace("$1.00", "$2.00") + DECISION if later == "cap" else repo.recorded + DECISION + later)
+    repo.git("switch", "-q", "live")
+    repo.git("merge", "-q", "--no-ff", "-m", "main", "main")
+    assert repo.git("rev-parse", "HEAD~1") == flag
+    with pytest.raises(lt.LiveGateRefused, match="exactly one parent"):
+        repo.check(repo.git("rev-parse", "HEAD"))
+
+
+def test_a_shallow_clone_is_refused(repo, tmp_path, monkeypatch):
+    """The reviewer's second case: the change of the cap lies in the part of the history that is missing."""
+    repo.project(repo.recorded)
+    repo.project(repo.recorded.replace("$1.00", "$2.00") + DECISION)
+    flag = repo.flag()
+    shallow = tmp_path / "shallow"
+    repo.git("clone", "-q", "--depth", "2", "--no-single-branch", repo.folder.as_uri(), str(shallow))
+    repo.folder = shallow
+    repo.git("fetch", "-q", "--depth", "1", "origin", repo.code)
+    monkeypatch.setattr(lt, "REPOSITORY", shallow)
+    with pytest.raises(lt.LiveGateRefused, match="whole history.*fresh, complete clone"):
+        repo.check(flag, fetched=None)
+
+
+def test_an_orphan_branch_is_refused(repo):
+    repo.project(repo.recorded)
+    repo.git("switch", "-q", "--orphan", "other")
+    repo.commit(**{lt.FLAG_FILE: FLAG_OFF, "PROJECT.md": repo.recorded.replace("$1.00", "$2.00") + DECISION})
+    with pytest.raises(lt.LiveGateRefused, match="must be a commit of main"):
+        repo.check(repo.flag("other"))
+    with pytest.raises(lt.LiveGateRefused, match="not a commit of main before"):    # also if somebody calls it main
+        repo.check(repo.git("rev-parse", "live"), fetched="other")
+
+
+@pytest.mark.parametrize("how", ["replace", "file"])
+def test_a_rewritten_history_is_refused(repo, how):
+    """The flag commit's real parent has a changed cap. A graft makes git show the recorded text's commit chain without that change."""
+    repo.project(repo.recorded)
+    changed = repo.project(repo.recorded.replace("$1.00", "$2.00") + DECISION)
+    flag = repo.flag()
+    if how == "replace":
+        repo.git("replace", "--graft", changed, repo.code)
+        why = "changed after the commit that added"
+    else:
+        (repo.folder / ".git" / "info").mkdir(exist_ok=True)
+        (repo.folder / ".git" / "info" / "grafts").write_text(f"{changed} {repo.code}\n", encoding="utf-8")
+        why = "history of this copy of the repository was altered"
+    with pytest.raises(lt.LiveGateRefused, match=why):
+        repo.check(flag)
+
+
+def test_a_flag_commit_that_does_more_is_refused(repo):
+    """What it changes is compared with its parent too, so it cannot bring the decision itself."""
+    repo.project(repo.recorded)
+    repo.git("switch", "-q", "-C", "live", "main")
+    with pytest.raises(lt.LiveGateRefused, match="something else than the flag line"):
+        repo.check(repo.commit(**{lt.FLAG_FILE: FLAG_ON, "PROJECT.md": repo.recorded + DECISION}))
+
+
+def test_a_flag_branch_with_two_commits_is_refused(repo):
+    repo.project(repo.recorded + DECISION)
+    repo.flag()
+    with pytest.raises(lt.LiveGateRefused, match="must be a commit of main"):
+        repo.check(repo.commit(**{lt.FLAG_FILE: FLAG_ON}))
+
+
+def test_without_a_known_main_it_is_refused(repo):
+    repo.project(repo.recorded + DECISION)
+    with pytest.raises(lt.LiveGateRefused, match="git fetch origin main"):
+        repo.check(repo.flag(), fetched=None)
+
+
+def test_the_guides_launch_steps_pass_in_a_fresh_clone(repo, tmp_path, monkeypatch):
+    repo.merged(repo.recorded)
+    repo.merged(repo.recorded + DECISION)
+    clone = tmp_path / "clone"
+    repo.git("clone", "-q", repo.folder.as_uri(), str(clone))
+    repo.folder = clone
+    monkeypatch.setattr(lt, "REPOSITORY", clone)
+    repo.git("switch", "-q", "-c", "live/study-1")
+    path = clone / lt.FLAG_FILE
+    path.write_bytes(path.read_bytes().replace(b"\nLIVE_CALLS_PERMITTED = False", b"\nLIVE_CALLS_PERMITTED = True"))
+    repo.git("commit", "-q", "-am", "open")
+    assert lt.git_state() == {"commit": repo.git("rev-parse", "HEAD"), "dirty": False}
+    repo.check(repo.git("rev-parse", "HEAD"), fetched=None)
 
 
 def test_a_failed_key_check_does_not_use_the_study_up(ready):

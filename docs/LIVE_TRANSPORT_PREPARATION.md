@@ -508,6 +508,16 @@ and also needs all of this, or `run` refuses before it reads the key:
 * The pre-registration also names the study's code, in the line `| Code of the study (git commit) | ... |` that the pre-registration tool prints. Copy
   that commit into `preregistered_commit`. Between it and the authorized commit only `PROJECT.md` and the one line `LIVE_CALLS_PERMITTED = False`
   may differ. If git cannot compare them, `run` refuses.
+* The authorized commit is the flag commit of step 4 above: its one parent is a commit of `main`, it changes only that line, and nothing is merged into its
+  branch. The pre-registered commit must be an earlier commit of `main`. `run` reads the history from `origin/main` as this computer last fetched it, so
+  the normal, complete `git clone` of step 2 is needed. A clone made with `--depth`, one with a changed history, or one without `origin/main` is refused.
+* After the commit of `main` that added the pre-registration, `PROJECT.md` may only gain the dated study decision below, up to the newest `main` this
+  computer knows. Any other change, also a withdrawal or a second record, makes `run` refuse. So write every other decision, such as the one about the flag commit's red CI, before the record or together with
+  it. If something has to change later, pre-register again from the new commit.
+* If the decision is added after the record, paste **only its paragraph**, with an empty line before and after it: no heading and no other words. Even a
+  heading counts as a change.
+* Before the first question, `run` prints this computer's runtime image, OS build and browser, under the record's own names. Compare them with the
+  record and stop with Ctrl+C if one differs. The code does not compare them for you.
 * `--smoke-session` points to the smoke test's own records. They must be intact, from the real provider and from the commit named in the file, and
   a tool call must have moved the game. The configuration is compared field by field: only episodes, calls and the session cap may differ.
   These checks protect against mistakes, such as the wrong folder. They cannot detect someone who edits the records on purpose and makes the hashes
@@ -539,6 +549,15 @@ Proposed wording for `PROJECT.md`:
 > the Console, and the pre-registration record of section 14 is in this file. The study is used up when its first model call is reserved in
 > the ledger. If it ends early after that, it is reported as it is, and it is not repeated or resumed. A start that breaks before that has
 > seen no answer of the model. It is reported too, and may be started again with a new approval file.
+
+**Steps 2 to 5 for the study** are the same, with three differences. In step 2, make a new clone (`react-study`) after the record and the decision are on
+`main`; do not use `--depth`. In step 4, name the branch `live/study-1`. In step 5, the reviewer also confirms on GitHub that the commit that added the
+record is on `main`, names it in the approval, and reads what `PROJECT.md` gained after it. The code finds that commit by itself but cannot know whether this
+computer's `origin/main` is really GitHub's. Right before `run`, fetch the newest `main`, so that a withdrawal made in the meantime is seen:
+
+```powershell
+git fetch origin
+```
 
 This prints the file to review and fill in, with the hashes and the exact cap. It sends nothing:
 
