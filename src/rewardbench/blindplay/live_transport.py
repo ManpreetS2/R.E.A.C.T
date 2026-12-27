@@ -13,7 +13,8 @@ Opening the gate takes all of the following, checked in this order, and each fai
 4. Windows; a Mac only when the authorized commit's ``PROJECT.md`` holds the owner's dated decision for the smoke test,
 5. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
 6. for the one study session (``StudyAuthorization``) also: only Windows, the owner's dated study decision and this exact configuration in
-   the committed ``PROJECT.md``, the pre-registered code but for the flag line,
+   the committed ``PROJECT.md``, the pre-registered code but for the flag line, no other
+   change of ``PROJECT.md`` since the record,
    and the smoke test's own records, from this ledger, equal in every setting but the three that may differ,
 7. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
    earlier live session used, not an older copy (a note beside the credential file and one in the home folder remember it).
@@ -353,6 +354,34 @@ def _check_code(auth: StudyAuthorization) -> None:
     closed, opened = FLAG_LINE.format(False), FLAG_LINE.format(True)
     if before is None or after is None or before.count(closed) != 1 or before.replace(closed, opened) != after:
         raise LiveGateRefused(f"{FLAG_FILE} differs from the pre-registered one by something else than the flag line")
+
+
+def _project_commits(old: str, new: str) -> "list[str] | None":
+    """The commits after ``old`` up to ``new`` that changed ``PROJECT.md``, oldest first, each merged branch as one."""
+    listed = _git_output("rev-list", "--reverse", "--first-parent", f"{old}..{new}", "--", "PROJECT.md")
+    return None if listed is None else listed.split()
+
+
+def _paragraphs(text: str) -> list[str]:
+    lines = [re.sub(r"^ {0,3}> ?", "", line).strip() for line in text.splitlines()]
+    return [" ".join(p.split()) for p in re.split(r"\n{2,}", "\n".join(lines)) if p.strip()]
+
+
+def _check_record(auth: StudyAuthorization, *, now: datetime) -> None:
+    """``PROJECT.md`` still says what it said in the commit that added the pre-registration record. Only the study decision may come later."""
+    old = _committed_project_file(auth.preregistered_commit)
+    versions = [(c, _committed_project_file(c)) for c in _project_commits(auth.preregistered_commit, auth.git_commit) or []]
+    recorded = next(((c, text) for c, text in versions if code_line(auth.preregistered_commit) in (text or "").splitlines()), None)
+    if old is None or recorded is None:
+        raise LiveGateRefused("git does not show which commit added the pre-registration to PROJECT.md, so it cannot be checked")
+    commit, text = recorded
+    named = [line for line in text.splitlines() if line.lstrip("> ").startswith("| Code of the study") and line not in old.splitlines()]
+    if named != [code_line(auth.preregistered_commit)]:
+        raise LiveGateRefused(f"the commit that added the pre-registration, {commit}, names the study's code {len(named)} times")
+    before, after = ([p for p in _paragraphs(t or "") if not _decided(STUDY_DECISION, p, now)] for t in (text, _committed_project_file(auth.git_commit)))
+    if before != after:
+        raise LiveGateRefused(f"PROJECT.md was changed after the commit that added the pre-registration, {commit}. Only the dated study decision may be added "
+                              "later. Write every other decision before the record or together with it, or pre-register again")
 
 
 def read_smoke_session(folder: Path) -> dict[str, Any]:
@@ -1017,6 +1046,7 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
     if is_study(auth):
         _check_study_decision(auth, now=moment)
         _check_code(auth)
+        _check_record(auth, now=moment)
         _check_same_as_smoke(auth, config, smoke_session)
     elif smoke_session is not None:
         raise LiveGateRefused("--smoke-session belongs to the study; this authorization is for a smoke test")

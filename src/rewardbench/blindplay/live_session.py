@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import re
 import sys
 from decimal import Decimal
+from importlib import metadata
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -162,13 +164,14 @@ def _study_start_status(state: spend_ledger.LedgerState, start: str) -> str:
     return "no model call was reserved and no reason was recorded (still running, or it was cut off)"
 
 
-def check_browser() -> None:
-    with referee.Referee():
-        pass
+def check_browser() -> str:
+    """Start the game's browser once. Returns its version."""
+    with referee.Referee() as started:
+        return started.browser_version
 
 
-def check_sandbox() -> None:
-    """Build the player's Python and start it once in the sandbox, doing nothing."""
+def check_sandbox() -> str:
+    """Build the player's Python and start it once in the sandbox, doing nothing. Returns the image's digest."""
     image = runtime_image.build()
     isolation.reset_profile()
     player = isolation.launch(runtime_image.python_executable(image), ["-I", "-S", "-B", "-c", "print('ready')"], cwd=image,
@@ -179,6 +182,7 @@ def check_sandbox() -> None:
         if code != 0:
             raise isolation.IsolationUnavailable(f"it ended with {code}: {player.stderr.read(300).decode('utf-8', 'replace').strip()}"
                                                  if code is not None else "it did not end within a minute")
+        return runtime_image.verify(image)["digest"]
     finally:
         player.close()
         isolation.reset_profile()
@@ -189,8 +193,8 @@ def session_name(out: Path) -> str:
     return Path(out).resolve().name
 
 
-def check_ready(session: live_transport.LiveSession, out: Path) -> None:
-    """Everything that would stop the session at its start, before a person is asked anything."""
+def check_ready(session: live_transport.LiveSession, out: Path) -> dict[str, str]:
+    """Everything that would stop the session at its start, before a person is asked anything. Returns what it found on this computer."""
     refused = live_transport.LiveGateRefused
     live_transport.refuse_used_approval(session)
     if not session_name(out):
@@ -208,13 +212,22 @@ def check_ready(session: live_transport.LiveSession, out: Path) -> None:
         raise refused("this Python has no list of trusted certificates, so it cannot connect to the provider. With Python from python.org on a "
                       "Mac, double-click \"Install Certificates.command\" in the Python folder of Applications once")
     try:
-        check_sandbox()
+        image = check_sandbox()
     except Exception as exc:  # noqa: BLE001 - whatever it is, the player cannot be isolated
         raise refused(f"the player's sandbox does not start ({type(exc).__name__}: {str(exc)[:300]})") from None
     try:
-        check_browser()
+        browser = check_browser()
     except Exception as exc:  # noqa: BLE001 - whatever it is, the game cannot be shown
         raise refused(f"the game's browser does not start ({type(exc).__name__}). Install it with: python -m playwright install chromium") from None
+    return {"Runtime-image digest": str(image), "Platform (OS build)": platform.platform(),
+            "Chromium build": f"{browser}, Playwright {metadata.version('playwright')}"}
+
+
+def show_computer(found: dict[str, str], *, stdout: TextIO) -> None:
+    """The same names as in the pre-registration record, so that a person can compare them line by line."""
+    stdout.write("This computer now:\n" + "".join(f"  {name}: {value}\n" for name, value in found.items())
+                 + "Compare these lines with the pre-registration in PROJECT.md. If one differs, stop with Ctrl+C. Nothing is used up yet.\n\n")
+    stdout.flush()
 
 
 def warn_about_an_old_key(session: live_transport.LiveSession, *, stderr: TextIO) -> None:
@@ -311,7 +324,9 @@ def main(argv: list[str] | None = None) -> int:
         session = live_transport.open_gate(authorization_path=args.authorization, credential_path=args.credential, ledger_path=args.ledger,
                                            **({"smoke_session": args.smoke_session} if args.smoke_session else {}))
         warn_about_an_old_key(session, stderr=sys.stderr)
-        check_ready(session, args.out)
+        found = check_ready(session, args.out)
+        if live_transport.is_study(session.authorization):
+            show_computer(found, stdout=sys.stdout)
         confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
         live_transport.check_study_ledger(session.authorization, session.ledger)    # money counted just now changes what is left
         require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)

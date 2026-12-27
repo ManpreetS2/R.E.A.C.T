@@ -508,6 +508,11 @@ and also needs all of this, or `run` refuses before it reads the key:
 * The pre-registration also names the study's code, in the line `| Code of the study (git commit) | ... |` that the pre-registration tool prints. Copy
   that commit into `preregistered_commit`. Between it and the authorized commit only `PROJECT.md` and the one line `LIVE_CALLS_PERMITTED = False`
   may differ. If git cannot compare them, `run` refuses.
+* After the commit that added the pre-registration, `PROJECT.md` may only gain the dated study decision below. Any other change, also a withdrawal or a
+  second record, makes `run` refuse. So write every other decision, such as the one about the flag commit's red CI, before the record or together with
+  it. If something has to change later, pre-register again from the new commit.
+* Before the first question, `run` prints this computer's runtime image, OS build and browser, under the record's own names. Compare them with the
+  record and stop with Ctrl+C if one differs. The code does not compare them for you.
 * `--smoke-session` points to the smoke test's own records. They must be intact, from the real provider and from the commit named in the file, and
   a tool call must have moved the game. The configuration is compared field by field: only episodes, calls and the session cap may differ.
   These checks protect against mistakes, such as the wrong folder. They cannot detect someone who edits the records on purpose and makes the hashes

@@ -61,11 +61,14 @@ def ready(owner, api, live_flag, monkeypatch, tmp_path, capsys):
             "expires_utc": (now + timedelta(days=1)).isoformat(), "pricing_verified_utc": now.isoformat()}
     owner["authorization"].write_text(json.dumps(form), encoding="utf-8")
     text = {"project": _project(form)}
-    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: text["project"] if commit == STUDY_COMMIT else None)
+    versions = {}       # of PROJECT.md in other commits. Without any, the study's commit is the one that added the record
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: text["project"] if commit == STUDY_COMMIT else
+                        versions.get(commit, "# Project\n" if commit == PREREGISTERED else None))
+    monkeypatch.setattr(lt, "_project_commits", lambda old, new: [*versions, STUDY_COMMIT] if (old, new) == (PREREGISTERED, STUDY_COMMIT) else None)
     code = {"changed": {"PROJECT.md", lt.FLAG_FILE}, PREREGISTERED: FLAG_OFF, STUDY_COMMIT: FLAG_ON}
     monkeypatch.setattr(lt, "_changed_files", lambda old, new: code["changed"] if (old, new) == (PREREGISTERED, STUDY_COMMIT) else None)
     monkeypatch.setattr(lt, "_committed_file", lambda commit, name: code.get(commit) if name == lt.FLAG_FILE else None)
-    return SimpleNamespace(owner=owner, smoke=smoke, form=form, text=text, code=code, tmp=tmp_path, api=api, monkeypatch=monkeypatch, capsys=capsys)
+    return SimpleNamespace(owner=owner, smoke=smoke, form=form, text=text, code=code, versions=versions, tmp=tmp_path, api=api, monkeypatch=monkeypatch, capsys=capsys)
 
 
 def _project(form):
@@ -512,9 +515,59 @@ def test_the_pre_registered_commit_must_be_the_one_in_the_record(ready):
             _open(ready)
 
 
+RECORDED = "b" * 40
+
+
+def test_the_study_decision_may_follow_the_record(ready):
+    ready.versions[RECORDED] = ready.text["project"].replace(f"> {lt.STUDY_DECISION.replace('YYYY-MM-DD', '2026-12-01')}\n\n", "")
+    assert ready.versions[RECORDED] != ready.text["project"]
+    _open(ready)
+
+
+@pytest.mark.parametrize("change", [
+    lambda text: text + "\nOn 2026-12-02, I withdraw the study decision.\n", lambda text: text + "\n" + lt.code_line("e" * 40) + "\n",
+    lambda text: text.replace("# Project", "# Another project"), lambda text: "Not valid any more:\n\n" + text,
+    lambda text: text + "\n> " + lt.STUDY_DECISION.replace("YYYY-MM-DD", "2999-01-01") + "\n"])
+def test_nothing_else_in_the_project_file_may_change_after_the_record(ready, change):
+    ready.versions[RECORDED] = ready.text["project"]
+    _open(ready)
+    ready.text["project"] = change(ready.text["project"])
+    with pytest.raises(lt.LiveGateRefused, match=f"changed after the commit that added the pre-registration, {RECORDED}"):
+        _open(ready)
+
+
+def test_a_record_that_names_two_commits_is_refused(ready):
+    ready.text["project"] += lt.code_line("e" * 40) + "\n"
+    with pytest.raises(lt.LiveGateRefused, match="names the study's code 2 times"):
+        _open(ready)
+
+
+def test_an_older_record_may_stay_but_only_the_newest_counts(ready):
+    old = lt.code_line("e" * 40)
+    ready.versions[PREREGISTERED] = f"# Project\n\n{old}\n"
+    ready.text["project"] = ready.text["project"].replace("# Project\n", f"# Project\n\n{old}\n")
+    _open(ready)
+
+
+def test_a_record_git_cannot_find_is_refused(ready):
+    for commits in (None, []):
+        ready.monkeypatch.setattr(lt, "_project_commits", lambda old, new, found=commits: found)
+        with pytest.raises(lt.LiveGateRefused, match="does not show which commit added"):
+            _open(ready)
+
+
+def test_the_run_shows_this_computer_before_the_first_question(ready):
+    ready.monkeypatch.setattr(live_session, "check_sandbox", lambda: "f" * 64)
+    ready.monkeypatch.setattr(live_session, "check_browser", lambda: "160.0.1.2")
+    code, server, shown = _run(ready, ready.tmp / "study", typed="stop\n")
+    assert code == 3 and server.requests == []
+    for wanted in (f"Runtime-image digest: {'f' * 64}", f"Platform (OS build): {live_session.platform.platform()}", "Chromium build: 160.0.1.2, Playwright "):
+        assert wanted in shown.out and shown.out.index(wanted) < shown.out.index("Counted so far")
+
+
 def test_the_comparison_reads_real_commits(tmp_path, monkeypatch):
     def git(*args):
-        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false", *args], cwd=tmp_path, check=True,
+        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True,
                               capture_output=True, text=True).stdout.strip()
 
     def commit(**files):
@@ -535,6 +588,24 @@ def test_the_comparison_reads_real_commits(tmp_path, monkeypatch):
         check(commit(other="2"))
     with pytest.raises(lt.LiveGateRefused, match="git cannot compare"):
         check(old, "0" * 40)
+
+    def record(new, base):
+        lt._check_record(SimpleNamespace(preregistered_commit=base, git_commit=new), now=datetime.now(timezone.utc))
+
+    base = commit(project="# Project\n")
+    text = f"# Project\n\n{lt.code_line(base)}\n"
+    git("checkout", "-q", "-b", "side")
+    commit(project=text + "\ndraft\n")        # corrected on its branch before it was merged, which is allowed
+    commit(project=text)
+    git("checkout", "-q", "-")
+    git("merge", "-q", "--no-ff", "-m", "record", "side")
+    record(git("rev-parse", "HEAD"), base)
+    decided = text + "\n> " + lt.STUDY_DECISION.replace("YYYY-MM-DD", "2026-12-01") + "\n"
+    record(commit(project=decided, flag=FLAG_ON + "# x\n"), base)
+    with pytest.raises(lt.LiveGateRefused, match="changed after the commit"):
+        record(commit(project=decided + "\nOn 2026-12-02, I withdraw this.\n"), base)
+    with pytest.raises(lt.LiveGateRefused, match="does not show which commit"):
+        record(base, base)
     real = (t.PACKAGE.parents[2] / lt.FLAG_FILE).read_text(encoding="utf-8")
     assert real.count(lt.FLAG_LINE.format(False)) + real.count(lt.FLAG_LINE.format(True)) == 1
 
