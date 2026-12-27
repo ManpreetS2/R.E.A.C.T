@@ -1,5 +1,7 @@
 # Proposal: decisions about protocol sections 6 and 10 before the study
 
+> **Accepted by the owner on 2026-12-27.** The dated decisions are in `PROJECT.md`, section 0.3. The rest of this page is the proposal as it was written.
+>
 > **Proposal only.** The accepted text (`docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md`) is unchanged. Nothing here counts until the owner writes it, dated, in `PROJECT.md`.
 
 The code used for M1 is stricter about money than the accepted text, and the study would use the same code. Two passages of the text are therefore out
@@ -56,7 +58,7 @@ its 1,293 frames, first picture and last picture are the same as in the baseline
 
 ## 4. Ready to paste into `PROJECT.md`
 
-**None of this is approved.** Each decision is separate: paste only the ones you agree with, each as its own paragraph, with the real date instead of `YYYY-MM-DD`. The pre-registration
+**The owner accepted all nine on 2026-12-27, and they are in `PROJECT.md`, which decides.** This is the wording they were asked about; the study itself is not approved. How it was meant to be used: each decision is separate, pasted only if the owner agrees, each as its own paragraph, with the real date instead of `YYYY-MM-DD`. The pre-registration
 tool reads decisions 2 to 8 by their first words, so keep "On ..., I accept". All of them must be in `PROJECT.md` before the pre-registration record or together with it.
 
 **Decision 1, M1 is done.** Two edits. In section 0.2, row "Blind screenshot-and-keyboard original-game player", replace
