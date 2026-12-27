@@ -1,16 +1,17 @@
 # R.E.A.C.T. project handoff (current state)
 
-Last updated: 2026-12-22. `PROJECT.md` §0 is the canonical plan; `docs/HANDOFF.md` is an older, historical handoff.
+Last updated: 2026-12-27. `PROJECT.md` §0 is the canonical plan; `docs/HANDOFF.md` is an older, historical handoff.
 
 Repository: `ManpreetS2/R.E.A.C.T`.
 
 ## Where things stand
 
 * **Main goal (blind visual ApolloLander):** environment, isolated player runtime, offline model gateway and a closed, gated
-  live transport are built. The 14 non-AI scripted baselines were recorded once (`baseline-results/`). **No AI has played.**
-  `LIVE_CALLS_PERMITTED` is `False`.
-* **Milestones:** `docs/COMPLETION_MILESTONES.json`. The next one (M1, one real-provider smoke test) costs money and needs the
-  owner; M4 to M10 depend on it, directly or in turn. The owner has put it on hold (issue #42).
+  live transport are built. The 14 non-AI scripted baselines were recorded once (`baseline-results/`). **One AI technical test flight** (M1,
+  2026-12-26): 30 calls, 1,165 frames, ended by the call limit, no landing and no crash. It is not a study result
+  (`docs/M1_SMOKE_TEST_RESULT.md`). The study has not been run. `LIVE_CALLS_PERMITTED` is `False`.
+* **Milestones:** `docs/COMPLETION_MILESTONES.json`. M1 is done (owner, 2026-12-27). The next one is M4, the pre-registration.
+  It needs the owner's decisions; the study (M5) costs money and needs its own approval (`docs/V1_RELEASE_CHECKLIST.md`).
 * **Controller-tuning track (historical):** two small pilots with `openai:gpt-5.4-mini`, total recorded spend **$0.106019**;
   neither found feedback-driven improvement (`docs/assets/study-v2-pilot/RESULTS.md`, `docs/assets/study-v3/PILOT_RESULTS.md`).
 * **Track B (local model):** offline preparation only; parked by the owner.

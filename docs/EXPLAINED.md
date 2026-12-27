@@ -43,7 +43,10 @@ They are easy to mix up, and they answer different questions.
 ## What has happened so far
 
 - **Main experiment:** the game, the referee and the safety limits are built, and the fixed scripts have been run.
-  **No AI has played yet**, so there is no answer yet. The next step costs a little money and waits for the owner.
+  **An AI has made one short test flight**, only to check that the equipment works. It could make 30 decisions, and they ran out
+  while the ship was still in the air: no landing and no crash. That says nothing about whether an AI can learn this, so there is
+  no answer yet. The real test, ten flights under fixed rules, has not been run and waits for the owner.
+  ([Test flight report](M1_SMOKE_TEST_RESULT.md))
 - **Earlier experiment:** two small paid trials were run with one AI model, after two single test calls (Missions 006
   and 008). **Neither trial showed that feedback helped it improve.** The details are in the
   [first](assets/study-v2-pilot/RESULTS.md) and [second](assets/study-v3/PILOT_RESULTS.md) trial reports.

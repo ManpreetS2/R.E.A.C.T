@@ -81,14 +81,14 @@
       "id": "M1",
       "title": "Real-provider screenshot-to-action smoke test",
       "weight": 10,
-      "earned": 0,
-      "status": "open",
+      "earned": 10,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M3"
       ],
       "criterion": "One authorized session (≤30 calls, $0.50 session cap): the provider returns a valid tool call from a real screenshot and the game advances; ledger reconciled with Console; flag set back to False. A failure, with its cause documented, still counts as a result",
-      "evidence": "Not authorized. Owner-only: API billing/limits, workspace key, reviewed LIVE_CALLS_PERMITTED commit, terminal confirmation (launch card, MISSION_016 §5)"
+      "evidence": "docs/M1_SMOKE_TEST_RESULT.md: session smoke-1, 2026-12-26 (Pacific time), commit b866c66d94e572ab46e681154e08094dcd9e6fff: 30 calls, 51 valid tool calls, 1,165 frames, flight unfinished; replay reproduced. Ledger $0.0364582; the owner read 'About 4 cents' in the Console on 2026-12-27 (approximate). Flag commit never merged (#92 closed); LIVE_CALLS_PERMITTED is False on main. Marked done by the owner in chat on 2026-12-27 ('Mark it complete')"
     },
     {
       "id": "M4",
@@ -116,7 +116,7 @@
         "M4"
       ],
       "criterion": "Session finished or stopped by a predeclared rule; all episodes reported",
-      "evidence": "Not authorized; cumulative cap $1.00 incl. $0.106019 spent"
+      "evidence": "Not authorized; cumulative cap $1.00, of which the ledger counts $0.1424772 ($0.106019 earlier, $0.0364582 for M1)"
     },
     {
       "id": "M6",

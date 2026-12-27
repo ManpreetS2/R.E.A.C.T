@@ -5,8 +5,8 @@ This approves nothing. Each owner step needs the owner's own decision at that mo
 
 ## What only the owner can do
 
-1. **Finish M1.** Read the Console total for the workspace and compare it with $0.0364582. If it differs, correct the ledger with `live_session reconcile`.
-   Then the milestone can be marked. ([M1 result](M1_SMOKE_TEST_RESULT.md))
+1. **Finish M1: done 2026-12-27.** The owner read "About 4 cents" in the Console, which fits the ledger's $0.0364582, and marked the milestone.
+   ([M1 result](M1_SMOKE_TEST_RESULT.md))
 2. **Decide the open rules** in [the proposal](PROTOCOL_DECISIONS_PROPOSAL.md), dated, in `PROJECT.md`.
 3. **Decide whether to run the study at all**, knowing the estimate: about 3 of 10 flights would finish within 150 calls.
 4. **Merge** the study gate and these tools. After that, merge nothing else until the study is over, above all no Playwright update.
