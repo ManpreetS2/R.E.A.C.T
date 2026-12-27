@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -206,6 +207,14 @@ def _unfinished(referee_log: list[dict[str, Any]] | None, rows: list[dict[str, A
     if last <= max((r["episode"] for r in rows if isinstance(r["episode"], int)), default=0) or last in _ended(referee_log):
         return None
     return {"episode": last, "frames_played": max((r.get("episode_frame_after", 0) for r in started if r["episode"] == last), default=0)}
+
+
+def public_label(label: Any) -> Any:
+    """The recorded player label without the name of the person who authorized the session. For anything that may be published."""
+    found = re.match(r"(.*?)[\s,;(]*\bauthori[sz]ed\s+by\b", label, re.IGNORECASE | re.DOTALL) if isinstance(label, str) else None
+    if not found:
+        return label
+    return found[1] + ")" * max(0, found[1].count("(") - found[1].count(")"))
 
 
 def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:

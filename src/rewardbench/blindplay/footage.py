@@ -11,7 +11,10 @@ simulated frame. Rendering is refused unless
 Every frame carries a burned-in label (below the game image, never over it) built from the recorded
 manifest and the trusted referee record (``session.json`` / ``episodes.jsonl``), never from pixels.
 
-    python -m rewardbench.blindplay.footage <session_dir> --out <new_dir> [--every N] [--episode K]
+    python -m rewardbench.blindplay.footage <session_dir> --out <new_dir> [--every N] [--episode K] [--require-video]
+
+A playable video needs ``imageio`` and ``imageio-ffmpeg``. Without them the frames are saved as numbered pictures and the command says so
+loudly; with ``--require-video`` it refuses at the start instead.
 
 ``<session_dir>`` is a host session folder or its ``referee`` folder. A session played by a mock model is labelled as one.
 The input session directory is only read. Output goes to the new ``--out`` directory (never overwritten).
@@ -152,7 +155,7 @@ def build_label(manifest: dict[str, Any], session_sha256: str, episodes: list[di
     known = results.player_kind(host, manifest)
     kind = {"mock": results.MOCK_LABEL, "ai": "AI PLAYER (as recorded)", "scripted": "SCRIPTED NON-AI PLAYER (as recorded)",
             "unknown": "PLAYER TYPE UNKNOWN (host record missing or inconsistent)"}[known]
-    return {"banner": BANNER, "session_sha256_prefix": session_sha256[:12], "player_label": player["label"],
+    return {"banner": BANNER, "session_sha256_prefix": session_sha256[:12], "player_label": results.public_label(player["label"]),
             "player_is_ai": None if known == "unknown" else bool(player["is_ai"]), "player_kind": kind, "mock_model": known == "mock",
             "outcomes": {e["episode"]: e["outcome"] for e in episodes}}
 
@@ -308,6 +311,17 @@ def _count_acts(session_dir: Path) -> int:
                if isinstance(e.get("request"), dict) and e["request"].get("tool") == "act")
 
 
+def video_tools_missing() -> str | None:
+    """``None`` when a playable video can be written, else what to do about it."""
+    try:
+        import imageio.v2  # noqa: F401
+        import imageio_ffmpeg  # noqa: F401
+    except ImportError as exc:
+        return (f"no playable video can be made: {exc.name or exc} is not installed. Install both tools into this Python, then run this again with a "
+                f"new --out folder:\n  \"{sys.executable}\" -m pip install \"imageio>=2.34\" \"imageio-ffmpeg>=0.8.2\"")
+    return None
+
+
 def _write_output(out: Path, arrays: Iterator[Any], fps: int) -> dict[str, Any]:
     try:
         import imageio.v2 as imageio
@@ -339,7 +353,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--every", type=int, default=4, help="capture every Nth simulated frame (default 4)")
     parser.add_argument("--episode", type=int, default=None, help="only this episode (the whole session is still verified)")
     parser.add_argument("--fps", type=int, default=30)
+    parser.add_argument("--require-video", action="store_true", help="refuse at the start if no playable video can be written")
     args = parser.parse_args(argv)
+    missing = video_tools_missing()
+    if missing and args.require_video:
+        print(f"REFUSED: {missing}", file=sys.stderr)
+        return 2
     try:
         result = render(args.session, args.out, every=args.every, episode=args.episode, fps=args.fps)
     except (FootageRefused, FileExistsError) as exc:
@@ -347,6 +366,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     result.pop("frame_hashes", None)
     print(json.dumps(result, indent=2))
+    if missing:
+        print(f"\nNOT A VIDEO: only {result['frame_count']} numbered pictures were saved, in {args.out / 'frames'}.\n{missing}", file=sys.stderr)
     return 0
 
 
