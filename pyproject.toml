@@ -23,7 +23,7 @@ analysis = [
 environments = [
     "gymnasium[box2d]>=1.4.0",
     "numpy>=1.26",
-    "imageio>=2.34",
+    "imageio>=2.39.0",
     "imageio-ffmpeg>=0.8.2",
 ]
 blindplay = [
