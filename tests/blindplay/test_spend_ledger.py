@@ -192,3 +192,74 @@ def test_concurrent_sessions_cannot_jointly_exceed_the_cumulative_cap(tmp_path):
         t.join()
     assert not errors
     assert len(accepted) == 25 and ledger.state().committed == Decimal("0.25")
+
+
+# ---------------------------------------------------------------- amounts are checked again when the file is read
+def _forge(ledger, record):
+    """An entry with a correct hash chain, as someone who knows the format could write it."""
+    _, tip, torn = ledger._read()
+    ledger._append(record, tip, torn)
+
+
+BAD_AMOUNTS = ["-0.04", "-0.000000001", "NaN", "sNaN", "Infinity", "-Infinity", "1e999999", "", "x", None, 0.01, 0, True, [], {}]
+
+
+@pytest.mark.parametrize("amount", BAD_AMOUNTS)
+@pytest.mark.parametrize("event", ["settle", "reconcile", "reserve", "opening_balance"])
+def test_a_correctly_chained_entry_with_an_impossible_amount_is_refused(tmp_path, event, amount):
+    ledger = _ledger(tmp_path)
+    rid = None if event == "opening_balance" else _reserve(ledger, "0.05")
+    _forge(ledger, {"settle": {"event": "settle", "reservation": rid, "charged_usd": amount, "basis": "provider_usage", "detail": {"usage": {}}},
+                    "reconcile": {"event": "reconcile", "reservation": rid, "charged_usd": amount, "note": "invoice"},
+                    "reserve": {"event": "reserve", "reservation": "f" * 24, "session": "s1", "call": 2, "worst_case_usd": amount, "detail": {}},
+                    "opening_balance": {"event": "opening_balance", "amount_usd": amount, "note": "n"}}[event])
+    for act in (ledger.state, lambda: _reserve(ledger, "0.01", call=3), lambda: ledger.settle(rid, charged="0", basis="not_billed")):
+        with pytest.raises(sl.LedgerCorrupt):
+            act()
+
+
+@pytest.mark.parametrize("basis,detail", [("timeout:worst_case_unverified", {"status": None}), ("provider_usage", {}), ("provider_usage", None),
+                                          ("provider_usage", {"usage": None}), (None, {"usage": {"input_tokens": 1}})])
+def test_a_settlement_above_the_reservation_needs_the_providers_usage(tmp_path, basis, detail):
+    ledger = _ledger(tmp_path)
+    rid = _reserve(ledger, "0.05")
+    with pytest.raises(sl.LedgerCorrupt):
+        ledger.settle(rid, charged="0.06", basis=basis, detail=detail)
+    assert ledger.state().committed == Decimal("0.05"), "nothing was written"
+    _forge(ledger, {"event": "settle", "reservation": rid, "charged_usd": "0.06", "basis": basis, "detail": detail})
+    with pytest.raises(sl.LedgerCorrupt):
+        ledger.state()
+
+
+@pytest.mark.parametrize("basis", ["provider_usage", "model_mismatch:worst_case_unverified"])
+def test_an_honest_bill_above_the_reservation_stays_booked_in_full(tmp_path, basis):
+    ledger = _ledger(tmp_path)
+    ledger.settle(_reserve(ledger, "0.05"), charged="0.06", basis=basis, detail={"usage": {"input_tokens": 9, "output_tokens": 9}})
+    state = _ledger(tmp_path).state()
+    assert state.spent == state.committed == state.session_total["s1"] == Decimal("0.06")
+    with pytest.raises(sl.BudgetExceeded):
+        _reserve(ledger, "0.01", call=2, cumulative_cap="0.065")
+
+
+def test_the_owner_can_still_correct_a_charge_above_the_reservation(tmp_path):
+    ledger = _ledger(tmp_path)
+    rid = _reserve(ledger, "0.05")
+    ledger.reconcile(rid, charged="0.07", note="invoice line 3")
+    assert ledger.state().spent == Decimal("0.07")
+
+
+@pytest.mark.parametrize("forge", ["same reservation twice", "no note", "missing field", "nested"])
+def test_other_impossible_entries_are_refused(tmp_path, forge):
+    ledger = _ledger(tmp_path)
+    rid = _reserve(ledger, "0.05")
+    if forge == "same reservation twice":     # it would replace the larger one
+        _forge(ledger, {"event": "reserve", "reservation": rid, "session": "s1", "call": 1, "worst_case_usd": "0.01", "detail": {}})
+    elif forge == "no note":
+        _forge(ledger, {"event": "reconcile", "reservation": rid, "charged_usd": "0"})
+    elif forge == "missing field":
+        _forge(ledger, {"event": "settle", "reservation": rid})
+    else:
+        with open(ledger.path, "ab") as f:
+            f.write(b"[" * 200_000 + b"]" * 200_000 + b"\n")
+    with pytest.raises(sl.LedgerCorrupt):
+        ledger.state()

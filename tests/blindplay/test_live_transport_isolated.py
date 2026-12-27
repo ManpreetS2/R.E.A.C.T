@@ -54,6 +54,12 @@ class MockApi:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                if self.path == "/v1/messages/count_tokens":     # the free key check
+                    self.send_response(200)
+                    self.send_header("content-length", "19")
+                    self.end_headers()
+                    self.wfile.write(b'{"input_tokens": 9}')
+                    return
                 outer.requests.append({"headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
                 status, payload = outer.replies.pop(0) if outer.replies else (401, {"type": "error", "error": {"type": "authentication_error", "message": "end of script"}})
                 data = json.dumps(payload).encode()

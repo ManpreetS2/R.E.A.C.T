@@ -79,6 +79,7 @@ class ProviderReply:
     refusal_category: str | None = None
     discarded_blocks: tuple[str, ...] = ()
     thinking_tokens: int | None = None  # billed reasoning inside output_tokens, when the provider reports it
+    list_price: bool = True             # False: the provider says it served this at terms that can cost more than its list
 
 
 class ProviderAdapter(Protocol):
@@ -92,7 +93,7 @@ class ProviderAdapter(Protocol):
 
 
 def _count(value: Any) -> int | None:
-    return value if type(value) is int and value >= 0 else None
+    return value if type(value) is int and 0 <= value < 10**12 else None     # no request has a trillion tokens
 
 
 def parse_usage(raw: Any, *, input_key: str = "input_tokens", output_key: str = "output_tokens") -> Usage | None:
@@ -296,7 +297,10 @@ class AnthropicMessagesAdapter:
         headers = {k.lower(): v for k, v in response.headers.items()}
         usage = body.get("usage")
         details = usage.get("output_tokens_details") if isinstance(usage, Mapping) else None
-        return ProviderReply(thinking_tokens=_count(details.get("thinking_tokens")) if isinstance(details, Mapping) else None,
+        # US-only inference, which can be a workspace's default, costs 1.1 times the list price (data residency page, read 2026-12-26).
+        geo = usage.get("inference_geo") if isinstance(usage, Mapping) else None
+        return ProviderReply(list_price=geo in (None, "global", "not_available"),
+                             thinking_tokens=_count(details.get("thinking_tokens")) if isinstance(details, Mapping) else None,
                              text="\n".join(text), tool_calls=tuple(calls), stop=_ANTHROPIC_STOPS.get(body.get("stop_reason"), "other"),
                              usage=parse_usage(body.get("usage")), request_id=headers.get("request-id") or body.get("id"),
                              model=body.get("model"),
