@@ -40,28 +40,44 @@ FORBIDDEN = {"learns": r"\blearn(s|ed|t|ing)?\b", "improves because of": r"\bimp
              "can play": r"\b(can|could|able to|knows how to)\s+play\b", "is better": r"\b(better|worse|smarter)\b"}
 
 
-# Where an absolute path starts: a Windows drive, a network share, a file address or a POSIX path. A name in it may hold spaces and quotes, so
-# the rest of the line goes with it.
-_PATH = re.compile(r"""(?<![A-Za-z])[A-Za-z]:[\\/].*|(?<![\w.>\\])\\{2,}[^\s\\].*|\bfile:/.*|(?<![\w.>/\\])/(?=[^\s/]).*""", re.IGNORECASE)
+# Where a local path starts: a Windows drive, a network share, a file address, a path from the root, or one from the home or parent folder. A name
+# in it may hold spaces and quotes, so the rest of the line goes with it.
+_PATH = re.compile(r"""(?<![A-Za-z])[A-Za-z]:[\\/].*|(?<![\w.>\\])\\+[^\s\\].*|\bfile:/.*|(?<![\w.])\.{1,2}[\\/]+[^\s\\/].*|(?<![\w.>/\\])~?/(?=[^\s/]).*""",
+                   re.IGNORECASE)
+# In error texts also any other path, except the session's own files.
+_RELATIVE = re.compile(r"""(?<=['"])(?!referee/)[^'"\n]*?[^\s'"/\\<>:][\\/]+[^\s\\/].*|"""
+                       r"""(?<![\w<>:/\\.-])(?!referee/(?:\w+/)?\w+\.(?:jsonl?|png)\b)(?=[^\s/\\]*[^\W\d])[^\s/\\'"()<>:]+[\\/]+[^\s\\/].*""")
+_ERROR_FIELDS = ("error", "errors", "reasons", "problems", "failure", "environment_failure")
 
 
 class ReportRefused(RuntimeError):
     """No report can honestly be made from these files."""
 
 
-def without_local_paths(value: Any, session: Path) -> Any:
+def without_local_paths(value: Any, session: Path, *, error: bool = False) -> Any:
     """The same data without the folders of this computer, which can hold a person's name. A report is made to be published."""
     if isinstance(value, dict):
-        return {k: without_local_paths(v, session) for k, v in value.items()}
+        return {k: without_local_paths(v, session, error=error or k in _ERROR_FIELDS) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [without_local_paths(v, session) for v in value]
+        return [without_local_paths(v, session, error=error) for v in value]
     if not isinstance(value, str):
         return value
     known = {form for path in (Path(session), Path(session).absolute(), Path(session).resolve()) if path.is_absolute()
              for form in (str(path), path.as_posix(), str(path).replace("\\", "\\\\"))}
     for form in sorted(known, key=len, reverse=True):
         value = re.sub(re.escape(form) + r"(?![\w.-])", SESSION, value)
-    return _PATH.sub(LOCAL_PATH, value)
+    value = _PATH.sub(LOCAL_PATH, value)
+    return _RELATIVE.sub(LOCAL_PATH, value) if error else value
+
+
+def _public(summary: dict[str, Any], session: Path) -> dict[str, Any]:
+    """The summary as it may be published: no local folders and no name of the person who authorized the session."""
+    summary = without_local_paths(summary, session)
+    summary["header"].update(session_dir=SESSION, player_label=results.public_label(summary["header"]["player_label"]))
+    receipt = summary["integrity"]["replay_receipt"]
+    if isinstance(receipt, dict) and "original" in receipt:
+        receipt["original"] = f"{SESSION}/referee"
+    return summary
 
 
 def forbidden_wording(text: str) -> list[str]:
@@ -215,7 +231,7 @@ def _run_row(name: str, c: dict[str, Any]) -> list[Any]:
 
 def build(session: Path, *, baselines: Path = BASELINES, run_replay: bool = True) -> dict[str, Any]:
     session = Path(session)
-    summary = without_local_paths(results.summarize(session, run_replay=run_replay), session)
+    summary = _public(results.summarize(session, run_replay=run_replay), session)
     host = results._read_json(session / "host_session.json")
     kind = _kind(summary, host)
     runs = load_baselines(baselines) if kind != "smoke" else {}
