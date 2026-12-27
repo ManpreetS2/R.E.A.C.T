@@ -135,6 +135,8 @@ def accepted_protocol(head: str, today: date) -> list[tuple[str, str]]:
     unclear: list[str] = []
     for paragraph in re.split(r"\n{2,}", "\n".join(lines)):
         text = " ".join(paragraph.split())
+        if text.startswith("|"):        # a table, such as an earlier record that quotes the acceptances
+            continue
         plain = text.replace("**", "")
         about = PROTOCOL_FILE in plain or re.search(r"\bprotocol\b", plain, re.IGNORECASE)
         said = re.findall(r"\bI (?:\w+ ){0,3}?(accept|withdraw|reject|revoke|cancel)\b(?=(.{0,200}))", plain)

@@ -391,6 +391,8 @@ def test_the_record_names_every_accepted_protocol_text(smoke):
     correction = "On 2027-01-02, I accept this correction to protocol section 6 (Money) for P1 v1: an upper bound | instead of the estimate."
     _commit(smoke, "PROJECT.md", _project(first, second) + f"\n> {correction}\n")
     rows = _protocol_rows(smoke)
+    _commit(smoke, "PROJECT.md", (smoke["repo"] / "PROJECT.md").read_text(encoding="utf-8") + "\n" + _record(smoke))
+    assert _protocol_rows(smoke) == rows, "an earlier record in PROJECT.md changes nothing"
     assert len(rows) == 3 and "accepted 2027-01-02" in rows[2] and correction.replace("|", "\\|") in rows[2] and pre.TODO not in "".join(rows)
 
 
