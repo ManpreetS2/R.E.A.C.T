@@ -12,7 +12,9 @@ Opening the gate takes all of the following, checked in this order, and each fai
    below the list, within the owner-approved limits,
 4. Windows; a Mac only when the authorized commit's ``PROJECT.md`` holds the owner's dated decision for the smoke test,
 5. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
-6. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
+6. for the one study session (``StudyAuthorization``) also: only Windows, the owner's dated study decision and this exact configuration in
+   the committed ``PROJECT.md``, and the smoke test's own records, from this ledger, equal in every setting but the three that may differ,
+7. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
    earlier live session used, not an older copy (a note beside the credential file and one in the home folder remember it).
 
 ``live_session.py`` adds a human confirmation at a real terminal on top.
@@ -24,6 +26,7 @@ follows a redirect (which could carry the key to another host). It needs no new 
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
@@ -43,6 +46,7 @@ from typing import Any, Callable, Mapping
 from rewardbench.blindplay import contract, model_gateway, model_providers as providers, spend_ledger
 
 AUTHORIZATION_SCHEMA = "react.blindplay.live-authorization.v1"
+STUDY_SCHEMA = "react.blindplay.live-study-authorization.v1"
 ANTHROPIC_HOST = "api.anthropic.com"
 MESSAGES_PATH = "/v1/messages"
 # Generates nothing and is documented as "free to use" (platform.claude.com/docs/en/build-with-claude/token-counting, read 2026-12-26).
@@ -68,9 +72,15 @@ LEDGER_NOTE = "react-live-ledger.json"
 APPROVED_SESSION_CAP_USD = Decimal("0.50")
 APPROVED_CUMULATIVE_CAP_USD = Decimal("1.00")
 RECORDED_SPENDING_USD = Decimal("0.106019")
-# Only the smoke test may go through this gate (D7). The study needs its own reviewed change here, as it does for its cap (D10).
+# What a smoke-test authorization may ask for at most (D7).
 APPROVED_MAX_EPISODES = 1
 APPROVED_MAX_MODEL_CALLS = 30
+# The study (D9, protocol sections 6 and 8): exactly this, once, and only through a ``StudyAuthorization``. Its session cap is what is
+# left of the cumulative cap (D10), and nothing but these three settings may differ from the smoke test.
+STUDY_NAME = "blind-play P1 v1 study"
+STUDY_EPISODES = 10
+STUDY_MODEL_CALLS = 150
+STUDY_MAY_DIFFER = frozenset({"max_episodes", "max_model_calls", "session_cap_usd"})
 # The model and effort of the M1 authorization (PROJECT.md, D2-D6). A file with a correct hash cannot name others.
 APPROVED_MODEL_ID = "claude-haiku-5-5"
 APPROVED_EFFORT = "low"
@@ -88,6 +98,12 @@ MAC_DECISION = (
     "study results. The baselines and the study stay on the Windows PC, and this change does not require recording the baselines "
     "again. If the Mac attempt passes, I may still approve the second attempt on the Windows PC to check the Windows path, although "
     "no defect was fixed first (section 8). Everything else in my M1 authorization stays the same.")
+# The study starts only once this decision, dated, is a paragraph of PROJECT.md at the authorized commit.
+STUDY_DECISION = (
+    "On YYYY-MM-DD, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at "
+    "most 150 model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, and the "
+    "pre-registration record of section 14 is in this file. The session starts once. If it crashes or ends early, it is reported as it "
+    "is, and it is not repeated or resumed.")
 DISABLED_MESSAGE = ("live model calls are disabled (model_gateway.LIVE_CALLS_PERMITTED is False). Enabling them needs owner "
                     "authorization, pre-registration and a reviewed commit; see docs/LIVE_TRANSPORT_PREPARATION.md")
 
@@ -133,6 +149,19 @@ class LiveAuthorization:
     pricing_source: str
 
 
+@dataclass(frozen=True)
+class StudyAuthorization(LiveAuthorization):
+    """Its own schema and fields, so that no smoke-test file can become a study by a changed number."""
+    study: str
+    smoke_session: str
+    smoke_git_commit: str
+    smoke_config_sha256: str
+
+
+def is_study(auth: LiveAuthorization) -> bool:
+    return isinstance(auth, StudyAuthorization)
+
+
 def build_config(settings: Mapping[str, Any]) -> model_gateway.GatewayConfig:
     """The one place a live configuration is assembled. Everything not named here keeps the P1 default."""
     pricing = model_gateway.ModelPricing(
@@ -175,18 +204,19 @@ def load_authorization(path: Path) -> LiveAuthorization:
         raise LiveGateRefused(f"cannot read the authorization file: {type(exc).__name__}") from None
     except (ValueError, RecursionError):
         raise LiveGateRefused("the authorization file is not valid JSON") from None
-    expected = {f.name for f in fields(LiveAuthorization)}
+    kind = StudyAuthorization if isinstance(raw, dict) and raw.get("schema") == STUDY_SCHEMA else LiveAuthorization
+    expected = {f.name for f in fields(kind)}
     if not isinstance(raw, dict) or set(raw) != expected:
         raise LiveGateRefused("the authorization file must have exactly the template's fields")
-    if raw["schema"] != AUTHORIZATION_SCHEMA:
+    if raw["schema"] != (STUDY_SCHEMA if kind is StudyAuthorization else AUTHORIZATION_SCHEMA):
         raise LiveGateRefused("unknown authorization schema")
-    for name, kinds in ((f.name, f.type) for f in fields(LiveAuthorization)):
+    for name, kinds in ((f.name, f.type) for f in fields(kind)):
         wanted = int if kinds == "int" else str
         if type(raw[name]) is not wanted:
             raise LiveGateRefused(f"authorization field {name} has the wrong type")
         if wanted is str and (_PLACEHOLDER in raw[name] or not raw[name].strip()):
             raise LiveGateRefused(f"authorization field {name} has not been filled in by the owner")
-    return LiveAuthorization(**raw)
+    return kind(**raw)
 
 
 def _check_authorization(auth: LiveAuthorization, config: model_gateway.GatewayConfig, *, now: datetime, state: Mapping[str, Any]) -> None:
@@ -203,13 +233,18 @@ def _check_authorization(auth: LiveAuthorization, config: model_gateway.GatewayC
             raise LiveGateRefused(f"{name} is below the list price of ${listed}")
     if auth.threshold_input_tokens > LIST_PRICE_THRESHOLD_TOKENS or config.pricing.cache_write_multiplier < LIST_CACHE_WRITE_MULTIPLIER:
         raise LiveGateRefused("the price threshold or the cache price is below the list price")
-    if spend_ledger.usd(auth.session_cap_usd) > APPROVED_SESSION_CAP_USD:
+    if not is_study(auth) and spend_ledger.usd(auth.session_cap_usd) > APPROVED_SESSION_CAP_USD:
         raise LiveGateRefused(f"the session cap is above the approved ${APPROVED_SESSION_CAP_USD}")
     if spend_ledger.usd(auth.cumulative_cap_usd) > APPROVED_CUMULATIVE_CAP_USD:
         raise LiveGateRefused(f"the cumulative cap is above the approved ${APPROVED_CUMULATIVE_CAP_USD}")
     if spend_ledger.usd(auth.opening_balance_usd) < RECORDED_SPENDING_USD:
         raise LiveGateRefused(f"the opening balance is below the ${RECORDED_SPENDING_USD} this project has already recorded as spent")
-    if auth.max_episodes > APPROVED_MAX_EPISODES or auth.max_model_calls > APPROVED_MAX_MODEL_CALLS:
+    if is_study(auth):
+        if auth.study != STUDY_NAME:
+            raise LiveGateRefused(f"the authorization must name the study: {STUDY_NAME!r}")
+        if (auth.max_episodes, auth.max_model_calls) != (STUDY_EPISODES, STUDY_MODEL_CALLS):
+            raise LiveGateRefused(f"the study is exactly {STUDY_EPISODES} episodes and {STUDY_MODEL_CALLS} model calls")
+    elif auth.max_episodes > APPROVED_MAX_EPISODES or auth.max_model_calls > APPROVED_MAX_MODEL_CALLS:
         raise LiveGateRefused(f"only the smoke test is approved: {APPROVED_MAX_EPISODES} episode and at most {APPROVED_MAX_MODEL_CALLS} model calls")
     approved, expires = _utc(auth.approved_utc, "approved_utc"), _utc(auth.expires_utc, "expires_utc")
     if approved > now:
@@ -241,8 +276,12 @@ def _committed_project_file(commit: str) -> "str | None":
 
 
 def _mac_decided(text: "str | None", now: datetime) -> bool:
-    """Whether a whole paragraph of ``text`` is ``MAC_DECISION`` with a real date that is not in the future."""
-    wanted = re.compile(re.escape(MAC_DECISION).replace(re.escape("YYYY-MM-DD"), r"([0-9]{4}-[0-9]{2}-[0-9]{2})"))
+    return _decided(MAC_DECISION, text, now)
+
+
+def _decided(decision: str, text: "str | None", now: datetime) -> bool:
+    """Whether a whole paragraph of ``text`` is ``decision`` with a real date that is not in the future."""
+    wanted = re.compile(re.escape(decision).replace(re.escape("YYYY-MM-DD"), r"([0-9]{4}-[0-9]{2}-[0-9]{2})"))
     lines = [re.sub(r"^ {0,3}> ?", "", line).strip() for line in (text or "").splitlines()]
     for paragraph in re.split(r"\n{2,}", "\n".join(lines)):
         found = wanted.fullmatch(" ".join(paragraph.split()))
@@ -258,10 +297,88 @@ def _check_platform(auth: LiveAuthorization, *, now: datetime) -> None:
     system = _platform()
     if system == "win32":
         return
+    if is_study(auth):      # the Mac decision is for the smoke test only
+        raise LiveGateRefused(f"the study may run only on Windows, not on {system or 'an unknown system'} (protocol section 3, D6)")
     if system != "darwin" or not _mac_decided(_committed_project_file(auth.git_commit), now):
         raise LiveGateRefused(f"a live session may run only on Windows, not on {system or 'an unknown system'} (protocol section 3, D6). "
                               "Only the owner can allow the smoke test on a Mac, with the dated decision from "
                               "docs/LIVE_TRANSPORT_PREPARATION.md in PROJECT.md at the authorized commit")
+
+
+def _check_study_decision(auth: StudyAuthorization, *, now: datetime) -> None:
+    text = _committed_project_file(auth.git_commit)
+    if not _decided(STUDY_DECISION, text, now):
+        raise LiveGateRefused("the study needs the owner's dated decision from docs/LIVE_TRANSPORT_PREPARATION.md in PROJECT.md at the authorized commit")
+    missing = [name for name, value in (("configuration", auth.config_sha256), ("smoke test's configuration", auth.smoke_config_sha256),
+                                        ("smoke test's commit", auth.smoke_git_commit)) if value not in str(text)]
+    if missing:
+        raise LiveGateRefused(f"PROJECT.md at the authorized commit does not pre-register the {' or the '.join(missing)} (protocol section 14)")
+
+
+def read_smoke_session(folder: Path) -> dict[str, Any]:
+    """What a finished session's own records say about its configuration. Raises ``LiveGateRefused`` if they are incomplete or altered."""
+    try:
+        host = json.loads((Path(folder) / "host_session.json").read_text(encoding="utf-8"))
+        referee = json.loads((Path(folder) / "referee" / "session.json").read_text(encoding="utf-8"))
+        with open(Path(folder) / "gateway_transcript.jsonl", encoding="utf-8") as f:
+            transcript = [json.loads(line) for line in f]
+        gateway, git = host["gateway_session"], referee["software"]["git"]
+        chain = model_gateway.verify_transcript(transcript)
+        calls = [r for r in transcript if r["event"] == "model_call"]
+        found = {"session": gateway["session_id"], "commit": git["commit"], "dirty": git["dirty"], "config": gateway["config"],
+                 "config_sha256": gateway["config_sha256"], "tools_sha256": gateway["contract"]["tools_sha256"],
+                 "system": sorted({r["system"] for r in calls}), "tool_calls_executed": gateway["counts"]["tool_calls_executed"],
+                 "real": gateway["is_model"] is True and gateway["transport_reaches_provider"] is True and gateway["ledger_mode"] == spend_ledger.MODE_LIVE,
+                 "intact": chain["valid"] and chain["records"] == gateway["transcript_records"] and chain["tip_sha256"] == gateway["transcript_tip_sha256"]
+                 and hashlib.sha256(json.dumps(gateway["config"], sort_keys=True).encode()).hexdigest() == gateway["config_sha256"]
+                 and {r["tools_sha256"] for r in calls} <= {gateway["contract"]["tools_sha256"]}}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+        raise LiveGateRefused(f"the smoke test's records cannot be read ({type(exc).__name__}: {str(exc)[:200]})") from None
+    if not found["intact"]:
+        raise LiveGateRefused("the smoke test's records do not agree with themselves")
+    return found
+
+
+def _check_same_as_smoke(auth: StudyAuthorization, config: model_gateway.GatewayConfig, folder: "Path | None") -> None:
+    """Protocol section 8, field by field. Only the settings in ``STUDY_MAY_DIFFER`` may differ."""
+    if folder is None:
+        raise LiveGateRefused("the study needs --smoke-session, the folder with the smoke test's records")
+    smoke = read_smoke_session(folder)
+    if not smoke["real"]:
+        raise LiveGateRefused("these are not the records of a real smoke test")
+    if (smoke["session"], smoke["commit"], smoke["config_sha256"]) != (auth.smoke_session, auth.smoke_git_commit, auth.smoke_config_sha256) \
+            or smoke["dirty"] is not False:
+        raise LiveGateRefused("the smoke test's records differ from the session, commit or configuration that the authorization names")
+    if smoke["config"].get("max_episodes") != APPROVED_MAX_EPISODES:
+        raise LiveGateRefused("these are not the records of a smoke test")
+    if not smoke["tool_calls_executed"]:
+        raise LiveGateRefused("in this smoke test no valid tool call moved the game, so it did not pass (protocol section 8)")
+    mine = config.canonical()
+    differs = sorted(k for k in {*mine, *smoke["config"]} - STUDY_MAY_DIFFER if k not in mine or k not in smoke["config"] or mine[k] != smoke["config"][k])
+    tools = hashlib.sha256(json.dumps([dict(t) for t in contract.version_for(config.keyset).tools], sort_keys=True).encode()).hexdigest()
+    differs += ["tools_sha256"] if smoke["tools_sha256"] != tools else []
+    differs += ["system text"] if smoke["system"] != [contract.OBJECTIVE] else []
+    if differs:
+        raise LiveGateRefused(f"the study must equal the smoke test, but these differ: {differs} (protocol section 8)")
+
+
+def check_study_ledger(auth: LiveAuthorization, ledger: spend_ledger.SpendLedger) -> None:
+    """The study starts once, after the smoke test of this ledger, with exactly what is left. Nothing to check for a smoke test."""
+    if not is_study(auth):
+        return
+    state = ledger.state()
+    if state.study_session is not None:
+        raise _study_used(state.study_session)
+    if os.path.lexists(_study_marker()):
+        raise _study_used("(see the ledger)")
+    if auth.smoke_session not in {r["session"] for r in state.approvals_used}:
+        raise LiveGateRefused(f"this ledger has no smoke test called {auth.smoke_session!r}")
+    if state.open_reservations:
+        raise LiveGateRefused("the ledger has charges whose real cost is unknown; settle them with the reconcile command first (protocol section 6)")
+    left = spend_ledger.usd(auth.cumulative_cap_usd) - state.committed
+    if spend_ledger.usd(auth.session_cap_usd) != left:
+        raise LiveGateRefused(f"the study's session cap must be exactly what is left, {max(left, Decimal(0)):f}, not {auth.session_cap_usd} (D10). "
+                              "The pre-registration and the authorization need the right one")
 
 
 def _refuse_ambient_credentials(environ: Mapping[str, str]) -> None:
@@ -515,7 +632,8 @@ class AnthropicLiveTransport:
             raise model_gateway.LiveCallsDisabled(f"refusing to send unexpected request fields: {sorted(extra)}")
         if not wire_request.get("model") == self.authorization.model_id == APPROVED_MODEL_ID:
             raise model_gateway.LiveCallsDisabled("refusing to send a request for a model that was not authorized")
-        if self.requests_sent >= min(self.authorization.max_model_calls, APPROVED_MAX_MODEL_CALLS):
+        most = STUDY_MODEL_CALLS if is_study(self.authorization) else APPROVED_MAX_MODEL_CALLS
+        if self.requests_sent >= min(self.authorization.max_model_calls, most):
             raise model_gateway.LiveCallsDisabled("the authorized number of model calls has been used")
         self.requests_sent += 1
         return self._post(MESSAGES_PATH, wire_request, timeout)
@@ -697,8 +815,18 @@ def _used(session: str) -> LiveGateRefused:
                            "decide again, then write a new authorization file. Keep using the same ledger")
 
 
+def _study_marker() -> Path:
+    return _home_note().with_name(".react-live-study.used")
+
+
+def _study_used(session: str) -> LiveGateRefused:
+    return LiveGateRefused(f"the one study session has already been started, as {session}. It is reported as it is. There is no second one, "
+                           "whatever happened to it and whatever a new approval says (protocol section 8)")
+
+
 def refuse_used_approval(session: LiveSession) -> None:
     """An early answer, before a person is asked anything. ``claim_approval`` is what decides."""
+    check_study_ledger(session.authorization, session.ledger)
     approved = _utc(session.authorization.approved_utc, "approved_utc")
     used_by = session.ledger.state().used_by(approved)
     if used_by is not None:
@@ -713,17 +841,21 @@ def claim_approval(session: LiveSession, session_id: str) -> None:
     The ledger entry is written under the ledger's lock. The marker in the home folder is created exclusively by the operating
     system, so a second copy of the ledger cannot renew an approval either."""
     approved = _utc(session.authorization.approved_utc, "approved_utc")
-    marker = _approval_marker(approved)
+    study = is_study(session.authorization)
+    markers = [_study_marker(), _approval_marker(approved)] if study else [_approval_marker(approved)]
     try:
-        session.ledger.claim(approved, session=session_id)
-        with open(marker, "x", encoding="utf-8") as f:
-            f.write(json.dumps({"session": session_id, "ledger": str(session.ledger.path)}) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+        session.ledger.claim(approved, session=session_id, study=study)
+        for marker in markers:
+            with open(marker, "x", encoding="utf-8") as f:
+                f.write(json.dumps({"session": session_id, "ledger": str(session.ledger.path)}) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+    except spend_ledger.StudyStarted as exc:
+        raise _study_used(str(exc)) from None
     except spend_ledger.ApprovalUsed as exc:
         raise _used(str(exc)) from None
     except FileExistsError:
-        raise _used("(see the ledger)") from None
+        raise (_study_used if study and marker == _study_marker() else _used)("(see the ledger)") from None
     except (OSError, spend_ledger.LedgerCorrupt) as exc:
         raise LiveGateRefused(f"cannot record that this approval is used, so nothing was started or spent ({type(exc).__name__}: {exc}). "
                               "If the next start says it was already used, it needs a new approval") from None
@@ -738,7 +870,7 @@ def open_known_ledger(ledger_path: Path) -> spend_ledger.SpendLedger:
     return ledger
 
 
-def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: Path,
+def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: Path, smoke_session: "Path | None" = None,
               connection_factory: Callable[[float], http.client.HTTPConnection] = _https_connection,
               state: Callable[[], Mapping[str, Any]] = git_state, now: Callable[[], datetime] | None = None) -> LiveSession:
     if model_gateway.LIVE_CALLS_PERMITTED is not True:
@@ -746,7 +878,7 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
     _refuse_ambient_credentials(os.environ)
     auth = load_authorization(authorization_path)
     try:
-        config = build_config({f.name: getattr(auth, f.name) for f in fields(LiveAuthorization)})
+        config = build_config({f.name: getattr(auth, f.name) for f in fields(auth)})
         adapter = providers.AnthropicMessagesAdapter(effort=auth.effort, thinking=auth.thinking)
         opening = spend_ledger.usd(auth.opening_balance_usd)
     except (ValueError, ArithmeticError) as exc:
@@ -754,10 +886,16 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
     moment = (now or (lambda: datetime.now(timezone.utc)))()
     _check_authorization(auth, config, now=moment, state=state())
     _check_platform(auth, now=moment)
+    if is_study(auth):
+        _check_study_decision(auth, now=moment)
+        _check_same_as_smoke(auth, config, smoke_session)
+    elif smoke_session is not None:
+        raise LiveGateRefused("--smoke-session belongs to the study; this authorization is for a smoke test")
     secret = read_credential(credential_path)
     age = timedelta(seconds=moment.timestamp() - Path(credential_path).stat().st_mtime)
     notes = _ledger_notes(credential_path)
     seen = [tip for tip in (_check_ledger_note(note, ledger_path) for note in notes) if tip is not None]
     ledger = _open_ledger(ledger_path, opening)
     _remember_ledger(ledger, notes, seen)
+    check_study_ledger(auth, ledger)
     return LiveSession(auth, config, adapter, AnthropicLiveTransport(auth, secret, connection_factory), ledger, age)

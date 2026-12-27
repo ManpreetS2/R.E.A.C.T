@@ -45,6 +45,10 @@ class ApprovalUsed(RuntimeError):
     """This approval has already paid for an attempt."""
 
 
+class StudyStarted(RuntimeError):
+    """The one study session has already been started."""
+
+
 class LedgerCorrupt(RuntimeError):
     """The ledger cannot be trusted. Nothing may be spent until a human has looked at it; it is never auto-repaired."""
 
@@ -136,6 +140,11 @@ class LedgerState:
     records: int = 0
     opening: Decimal = Decimal(0)                   # only the recorded opening balance, never later charges
     approvals_used: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def study_session(self) -> str | None:
+        """The study session, if one was ever started."""
+        return next((r["session"] for r in self.approvals_used if r.get("study")), None)
 
     def used_by(self, approved: datetime) -> str | None:
         """The session that used the approval given at ``approved``: it claimed it, or anything was claimed or charged since."""
@@ -300,15 +309,19 @@ class SpendLedger:
                 raise ValueError("an opening balance can only be recorded in a new ledger")
             self._append({"event": "opening_balance", "amount_usd": str(usd(amount)), "note": note}, tip, torn)
 
-    def claim(self, approved: datetime, *, session: str) -> None:
+    def claim(self, approved: datetime, *, session: str, study: bool = False) -> None:
         """Use up the approval given at ``approved``, or raise ``ApprovalUsed``. Looking and writing happen under one lock,
-        so of two starts at the same moment only one gets it."""
+        so of two starts at the same moment only one gets it. ``study`` also uses up the one study, or raises ``StudyStarted``."""
         with _locked(self.path):
             records, tip, torn = self._read()
-            used_by = self._state(records).used_by(approved)
+            state = self._state(records)
+            if study and state.study_session is not None:
+                raise StudyStarted(state.study_session)
+            used_by = state.used_by(approved)
             if used_by is not None:
                 raise ApprovalUsed(used_by)
-            self._append({"event": "approval_used", "approved_utc": approved.isoformat(), "session": session}, tip, torn)
+            self._append({"event": "approval_used", "approved_utc": approved.isoformat(), "session": session,
+                          **({"study": True} if study else {})}, tip, torn)
 
     def reserve(self, *, session: str, call: int, worst_case: Any, session_cap: Any, cumulative_cap: Any,
                 detail: dict[str, Any] | None = None) -> str:
