@@ -19,7 +19,14 @@ This approves nothing. Each owner step needs the owner's own decision at that mo
 
    It prints only. `NOT FINISHED` means that lines marked `OWNER:` are still open. In the same change, add the dated study decision from
    `docs/LIVE_TRANSPORT_PREPARATION.md` ("The one study session").
+   Every other decision must also be in `PROJECT.md` by then, above all the one for step 7. After the record only the study decision may be added, or the study
+   is refused (#96).
 7. **Have the flag commit made and reviewed** on its own branch, never merged, as for M1. It needs its own dated decision about the red CI, because the M1 one covers M1 only.
+   Proposed wording, not decided:
+
+   > On YYYY-MM-DD, for the commit that sets `LIVE_CALLS_PERMITTED = True` for the study (M5), I accept red CI on these conditions: its parent is a `main` commit
+   > with green CI on Ubuntu, Windows and macOS; the commit changes only that one line; every failing test is listed in `scripts/live_flag_failures.json`; a
+   > reviewer has approved that exact commit; and its branch is never merged.
 8. **Create a new key**, store it, fill in the study authorization (`live_session template --study ...`) and start the one session at the terminal (M5).
    Copy the commit from the record's line "Code of the study" into `preregistered_commit`. The first model call, once reserved in the ledger, uses the
    study up for good, also if it fails, so keep the PC awake and connected. A start that breaks before that does not. It spends the approval file: write a
