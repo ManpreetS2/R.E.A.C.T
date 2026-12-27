@@ -13,8 +13,8 @@ Opening the gate takes all of the following, checked in this order, and each fai
 4. Windows; a Mac only when the authorized commit's ``PROJECT.md`` holds the owner's dated decision for the smoke test,
 5. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
 6. for the one study session (``StudyAuthorization``) also: only Windows, the owner's dated study decision and this exact configuration in
-   the committed ``PROJECT.md``, the pre-registered code but for the flag line, no other
-   change of ``PROJECT.md`` since the record,
+   the committed ``PROJECT.md``, the pre-registered code but for the flag line, a flag
+   commit made directly on ``main``, no other change of ``PROJECT.md`` on ``main`` since the record,
    and the smoke test's own records, from this ledger, equal in every setting but the three that may differ,
 7. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
    earlier live session used, not an older copy (a note beside the credential file and one in the home folder remember it).
@@ -182,10 +182,13 @@ def build_config(settings: Mapping[str, Any]) -> model_gateway.GatewayConfig:
         adapter_settings=(("effort", settings["effort"]), ("thinking", settings["thinking"])))
 
 
+_GIT = ("git", "--no-replace-objects")      # the commits as they are, not as a local `git replace` shows them
+
+
 def git_state() -> dict[str, Any]:
     try:
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPOSITORY, capture_output=True, text=True, timeout=10)
-        status = subprocess.run(["git", "status", "--porcelain"], cwd=REPOSITORY, capture_output=True, text=True, timeout=10)
+        head = subprocess.run([*_GIT, "rev-parse", "HEAD"], cwd=REPOSITORY, capture_output=True, text=True, timeout=10)
+        status = subprocess.run([*_GIT, "status", "--porcelain"], cwd=REPOSITORY, capture_output=True, text=True, timeout=10)
         if head.returncode != 0 or status.returncode != 0:   # a failed status prints nothing, which must not read as "clean"
             return {"commit": None, "dirty": None}
         return {"commit": head.stdout.strip() or None, "dirty": bool(status.stdout.strip())}
@@ -288,7 +291,7 @@ def _changed_files(old: str, new: str) -> "set[str] | None":
 
 def _git_output(*args: str) -> "str | None":
     try:
-        shown = subprocess.run(["git", *args], cwd=REPOSITORY, capture_output=True, timeout=10)
+        shown = subprocess.run([*_GIT, *args], cwd=REPOSITORY, capture_output=True, timeout=10)
         return shown.stdout.decode("utf-8") if shown.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
@@ -350,16 +353,39 @@ def _check_code(auth: StudyAuthorization) -> None:
     if other:
         raise LiveGateRefused(f"the code is not the pre-registered one: {len(other)} other files changed since, first {other[:5]}. Only PROJECT.md and the "
                               "flag line may change")
-    before, after = _committed_file(auth.preregistered_commit, FLAG_FILE), _committed_file(auth.git_commit, FLAG_FILE)
-    closed, opened = FLAG_LINE.format(False), FLAG_LINE.format(True)
-    if before is None or after is None or before.count(closed) != 1 or before.replace(closed, opened) != after:
+    if not _only_the_flag(auth.preregistered_commit, auth.git_commit):
         raise LiveGateRefused(f"{FLAG_FILE} differs from the pre-registered one by something else than the flag line")
 
 
-def _project_commits(old: str, new: str) -> "list[str] | None":
-    """The commits after ``old`` up to ``new`` that changed ``PROJECT.md``, oldest first, each merged branch as one."""
-    listed = _git_output("rev-list", "--reverse", "--first-parent", f"{old}..{new}", "--", "PROJECT.md")
-    return None if listed is None else listed.split()
+def _only_the_flag(old: str, new: str) -> bool:
+    before, after = _committed_file(old, FLAG_FILE), _committed_file(new, FLAG_FILE)
+    closed, opened = FLAG_LINE.format(False), FLAG_LINE.format(True)
+    return before is not None and after is not None and before.count(closed) == 1 and before.replace(closed, opened) == after
+
+
+def _main_commits(auth: StudyAuthorization) -> tuple[list[str], str]:
+    """The commits of ``main`` after the pre-registered one, up to the parent of the authorized commit, oldest first; and the newest commit
+    of ``main`` that this clone knows. Refuses unless git shows the whole history and the authorized commit only opens the flag on ``main``."""
+    again = "Make a fresh, complete clone of the repository (git clone without --depth) and start again there"
+    if (_git_output("rev-parse", "--is-shallow-repository") or "").strip() != "false":
+        raise LiveGateRefused(f"this copy of the repository does not have its whole history. {again}")
+    grafts = (_git_output("rev-parse", "--git-path", "info/grafts") or "").strip()
+    if not grafts or os.path.lexists(REPOSITORY / grafts):
+        raise LiveGateRefused(f"the history of this copy of the repository was altered (.git/info/grafts). {again}")
+    main = (_git_output("rev-list", "--first-parent", "refs/remotes/origin/main") or "").split()
+    if not main:
+        raise LiveGateRefused("git does not know origin/main here, so it cannot be checked what main says. Run: git fetch origin main")
+    parents = (_git_output("rev-list", "--parents", "-n", "1", auth.git_commit, "--") or "").split()[1:]
+    if len(parents) != 1 or parents[0] not in main:
+        raise LiveGateRefused("the authorized commit must have exactly one parent, and that must be a commit of main. Make the flag commit directly on "
+                              "main's commit, on its own branch, and merge nothing into that branch")
+    parent = parents[0]
+    if _changed_files(parent, auth.git_commit) != {FLAG_FILE} or not _only_the_flag(parent, auth.git_commit):
+        raise LiveGateRefused("the authorized commit changes something else than the flag line")
+    since = main[main.index(parent):]
+    if auth.preregistered_commit not in since:
+        raise LiveGateRefused("the pre-registered commit is not a commit of main before the authorized one")
+    return since[:since.index(auth.preregistered_commit)][::-1], main[0]
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -368,18 +394,21 @@ def _paragraphs(text: str) -> list[str]:
 
 
 def _check_record(auth: StudyAuthorization, *, now: datetime) -> None:
-    """``PROJECT.md`` still says what it said in the commit that added the pre-registration record. Only the study decision may come later."""
+    """``PROJECT.md`` still says what it said in the commit of ``main`` that added the pre-registration record. Only the study decision may
+    come later."""
+    commits, newest = _main_commits(auth)
     old = _committed_project_file(auth.preregistered_commit)
-    versions = [(c, _committed_project_file(c)) for c in _project_commits(auth.preregistered_commit, auth.git_commit) or []]
+    versions = ((c, _committed_project_file(c)) for c in commits)
     recorded = next(((c, text) for c, text in versions if code_line(auth.preregistered_commit) in (text or "").splitlines()), None)
     if old is None or recorded is None:
-        raise LiveGateRefused("git does not show which commit added the pre-registration to PROJECT.md, so it cannot be checked")
+        raise LiveGateRefused("git does not show which commit of main added the pre-registration to PROJECT.md, so it cannot be checked")
     commit, text = recorded
     named = [line for line in text.splitlines() if line.lstrip("> ").startswith("| Code of the study") and line not in old.splitlines()]
     if named != [code_line(auth.preregistered_commit)]:
         raise LiveGateRefused(f"the commit that added the pre-registration, {commit}, names the study's code {len(named)} times")
-    before, after = ([p for p in _paragraphs(t or "") if not _decided(STUDY_DECISION, p, now)] for t in (text, _committed_project_file(auth.git_commit)))
-    if before != after:
+    before, *after = ([p for p in _paragraphs(t or "") if not _decided(STUDY_DECISION, p, now)]
+                      for t in (text, _committed_project_file(auth.git_commit), _committed_project_file(newest)))
+    if any(later != before for later in after):
         raise LiveGateRefused(f"PROJECT.md was changed after the commit that added the pre-registration, {commit}. Only the dated study decision may be added "
                               "later. Write every other decision before the record or together with it, or pre-register again")
 
