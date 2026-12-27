@@ -131,8 +131,8 @@ generates nothing, and the [documentation](https://platform.claude.com/docs/en/b
 is no clear answer within 30 seconds in all and 64 KB, nothing starts and the approval can still be used. It cannot show whether there is credit on the account. A key file older
 than a day only gets a warning with its age.
 
-**What each paid call reserves.** One token per byte sent, 1,600 per picture (1,196 documented) and 1,024 for what the provider adds (286
-documented), all at the dearest input price (a one-hour cache write, twice the normal price), plus the full 2,048 output tokens. If that would
+**What each paid call reserves.** One token per byte sent, not counting the pictures' own bytes, 1,600 per picture (1,196 documented) and
+1,024 for what the provider adds (286 documented), all at the dearest input price (a one-hour cache write, twice the normal price), plus the full 2,048 output tokens. If that would
 pass $0.50 or $1.00, the call is not made. If the provider still reports more, the run stops at once (`charge_above_reservation`). If
 another model answers, it stops too (`model_mismatch`) and the whole reservation stays booked. It also stays booked, without a stop, when the
 reply says that it ran in the US only, which costs 1.1 times the list price and can be a [workspace's default](https://platform.claude.com/docs/en/manage-claude/data-residency). A normal
@@ -517,7 +517,7 @@ and also needs all of this, or `run` refuses before it reads the key:
 * If the decision is added after the record, paste **only its paragraph**, with an empty line before and after it: no heading and no other words. Even a
   heading counts as a change.
 * Before the first question, `run` prints this computer's runtime image, OS build and browser, under the record's own names. Compare them with the
-  record and stop with Ctrl+C if one differs. The code does not compare them for you.
+  record and stop with Ctrl+C if one differs. The code does not compare them for you and does not refuse another browser.
 * `--smoke-session` points to the smoke test's own records. They must be intact, from the real provider and from the commit named in the file, and
   a tool call must have moved the game. The configuration is compared field by field: only episodes, calls and the session cap may differ.
   These checks protect against mistakes, such as the wrong folder. They cannot detect someone who edits the records on purpose and makes the hashes
@@ -539,8 +539,9 @@ game does not start, you press Ctrl+C, or a file cannot be written. The ledger, 
 | After that, before the first reserved call | unused, and the start is recorded in the ledger | **spent: write a new one**, and give `--out` a new name |
 | After the first reserved call | **used for good** | spent |
 
-Every start is listed by `reconcile --ledger FILE`, with the reason if one could be recorded, and belongs in the study's report. Only one start can
-run at a time. If the message says that the ledger cannot be read, nothing can start until it can.
+Every start is listed by `reconcile --ledger FILE`, with the reason if one could be recorded, and belongs in the study's report. The report tool does
+not add it: a person copies it from there. Only one start can run at a time. If the message says that the ledger cannot be read, nothing can start
+until it can.
 
 Proposed wording for `PROJECT.md`:
 
@@ -553,7 +554,8 @@ Proposed wording for `PROJECT.md`:
 **Steps 2 to 5 for the study** are the same, with three differences. In step 2, make a new clone (`react-study`) after the record and the decision are on
 `main`; do not use `--depth`. In step 4, name the branch `live/study-1`. In step 5, the reviewer also confirms on GitHub that the commit that added the
 record is on `main`, names it in the approval, and reads what `PROJECT.md` gained after it. The code finds that commit by itself but cannot know whether this
-computer's `origin/main` is really GitHub's. Right before `run`, fetch the newest `main`, so that a withdrawal made in the meantime is seen:
+computer's `origin/main` is really GitHub's. Until the study is over, `main` changes only through pull requests, never by
+a direct push. Right before `run`, fetch the newest `main`, so that a withdrawal made in the meantime is seen:
 
 ```powershell
 git fetch origin

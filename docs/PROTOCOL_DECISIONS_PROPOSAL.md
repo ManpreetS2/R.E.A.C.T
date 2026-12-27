@@ -10,9 +10,9 @@ of date, and a few cases have no rule at all.
 Now: the text says that each call reserves the *estimated* input, about 2 characters per token. The code reserves more. Proposed wording:
 
 > On YYYY-MM-DD, I accept this correction to protocol section 6 (Money) for P1 v1: with real money, each call reserves an upper bound instead of the
-> estimate. It is one input token per byte sent, 1,600 per screenshot and 1,024 for the provider's additions, all at twice the input price, plus 2,048
-> output tokens. The higher price for long prompts applies when this bound passes 100,000 tokens. The estimate of about 2 characters per token still
-> decides the 90,000-token limit. The caps stay the same. This can stop a session earlier, never later.
+> estimate. It is one input token per byte sent, not counting the pictures' own bytes, 1,600 per screenshot and 1,024 for the provider's additions, all at
+> twice the input price, plus 2,048 output tokens. The higher price for long prompts applies when this bound passes 100,000 tokens. The estimate of about 2
+> characters per token still decides the 90,000-token limit. The caps stay the same. This can stop a session earlier, never later.
 
 ## 2. Section 10, stopping rules
 
@@ -32,8 +32,8 @@ The tools do the cautious thing today. Each needs a yes or another answer.
 | 1 | A flight ended according to the referee's log, but its receipt is lost | Listed as missing. Not counted, not even if the log says it landed. The report says NOT VERIFIED |
 | 2 | The replay does not reproduce the session | The report says NOT VERIFIED at the top, still lists every flight, and no film is made. Whether such outcomes may be published is open |
 | 3 | A flight is missing before the first landing | "First landing: episode N", with the note that an earlier one is not excluded |
-| 4 | The study is started but breaks before the first call | It is not the study session, because no answer of the model can exist. It is recorded in the ledger, must be reported, and needs a new approval file. See the wording below |
-| 5 | The browser differs from the baselines' (they used Chromium 156; `main` pins Playwright 1.66.0 with Chromium 160) | The pre-registration stays unfinished until the owner decides; the report states the difference |
+| 4 | The study is started but breaks before the first call | It is not the study session, because no answer of the model can exist. It is recorded in the ledger and must be reported (the report tool does not add it: a person copies it from `reconcile --ledger`), and it needs a new approval file. See the wording below |
+| 5 | The browser differs from the baselines' (they used Chromium 156; `main` pins Playwright 1.66.0 with Chromium 160) | The pre-registration stays unfinished until the owner decides; the report states the difference. `run` prints the browser version but does not refuse another one: a person compares it with the record |
 
 For case 4, proposed wording for protocol section 10:
 
@@ -41,7 +41,7 @@ For case 4, proposed wording for protocol section 10:
 > call, before that call is sent. From then on there is no second study and no further smoke test, whatever happens, also if that call is rejected (401 or
 > 429). A start that ends before any reservation, for example because the sandbox or the game does not start, does not use the study up. It may be started
 > again only if the hash-checked ledger proves that no study session has a reservation, and only with a new approval file. Every such start is recorded in
-> the ledger and reported with the study.
+> the ledger and reported with the study: a person copies it from `reconcile --ledger` into the report, because the report tool does not add it.
 
 The study decision proposed in `docs/LIVE_TRANSPORT_PREPARATION.md` says the same in short. The code checks that exact wording, so both are needed only if the
 owner wants the rule in the protocol's words as well.
@@ -82,11 +82,11 @@ and in section 0.3, after "The smoke test runs on the verified Windows PC (D6). 
 ```text
 #### Rules for the P1 v1 study: owner decisions
 
-> On YYYY-MM-DD, I accept this correction to protocol section 6 (Money) for P1 v1: with real money, each call reserves an upper bound instead of the estimate. It is one input token per byte sent, 1,600 per screenshot and 1,024 for the provider's additions, all at twice the input price, plus 2,048 output tokens. The higher price for long prompts applies when this bound passes 100,000 tokens. The estimate of about 2 characters per token still decides the 90,000-token limit. The caps stay the same. This can stop a session earlier, never later.
+> On YYYY-MM-DD, I accept this correction to protocol section 6 (Money) for P1 v1: with real money, each call reserves an upper bound instead of the estimate. It is one input token per byte sent, not counting the pictures' own bytes, 1,600 per screenshot and 1,024 for the provider's additions, all at twice the input price, plus 2,048 output tokens. The higher price for long prompts applies when this bound passes 100,000 tokens. The estimate of about 2 characters per token still decides the 90,000-token limit. The caps stay the same. This can stop a session earlier, never later.
 
 > On YYYY-MM-DD, I accept these additions to protocol section 10 for P1 v1. Rule 9: if another model answers, the whole reservation stays booked, or the reported cost if that is higher. Rule 19: the session ends, with stop reason `charge_above_reservation`, when the provider reports more input tokens or a higher cost than was reserved. If a reply says that it ran in the US only, which costs more than the list price, the whole reservation stays booked, or the reported cost if that is higher, and the session goes on unless rule 19 applies.
 
-> On YYYY-MM-DD, I accept this addition to protocol section 10 for P1 v1. Rule 20: the study is used up when the ledger durably reserves its first model call, before that call is sent. From then on there is no second study and no further smoke test, whatever happens, also if that call is rejected (401 or 429). A start that ends before any reservation, for example because the sandbox or the game does not start, does not use the study up. It may be started again only if the hash-checked ledger proves that no study session has a reservation, and only with a new approval file. Every such start is recorded in the ledger and reported with the study.
+> On YYYY-MM-DD, I accept this addition to protocol section 10 for P1 v1. Rule 20: the study is used up when the ledger durably reserves its first model call, before that call is sent. From then on there is no second study and no further smoke test, whatever happens, also if that call is rejected (401 or 429). A start that ends before any reservation, for example because the sandbox or the game does not start, does not use the study up. It may be started again only if the hash-checked ledger proves that no study session has a reservation, and only with a new approval file. Every such start is recorded in the ledger and reported with the study: a person copies it from `reconcile --ledger` into the report, because the report tool does not add it.
 
 > On YYYY-MM-DD, I accept this addition to protocol section 13 for P1 v1, for a flight whose receipt is lost: if the referee's log says that a flight ended but the flight's receipt is missing, the flight counts as missing. It is never counted as finished or as a landing, even if the log says that it landed. The report says so and is marked NOT VERIFIED.
 
@@ -94,7 +94,7 @@ and in section 0.3, after "The smoke test runs on the verified Windows PC (D6). 
 
 > On YYYY-MM-DD, I accept this addition to protocol section 13 for P1 v1, for a flight missing before the first landing: the report names the first recorded landing by its episode number, lists the missing flights before it, and says that an earlier landing is not excluded.
 
-> On YYYY-MM-DD, I accept this addition to protocol section 9 for P1 v1, for the browser: the study runs in Chromium 160.0.8195.19 (Playwright 1.66.0), the version the M1 smoke test's code uses, although the baselines were recorded in Chromium 156.0.8078.4 (Playwright 1.64.1). The baselines are not recorded again. The pre-registration and every report that shows the study beside the baselines name both versions and state this difference as a limitation.
+> On YYYY-MM-DD, I accept this addition to protocol section 9 for P1 v1, for the browser: the study runs in Chromium 160.0.8195.19 (Playwright 1.66.0), the version the M1 smoke test's code uses, although the baselines were recorded in Chromium 156.0.8078.4 (Playwright 1.64.1). The baselines are not recorded again. The pre-registration and every report that shows the study beside the baselines name both versions and state this difference as a limitation. Before the start, a person compares the browser version that `run` prints with the one in the pre-registration, because the gate does not refuse another one.
 
 > On YYYY-MM-DD, for the commit that sets `LIVE_CALLS_PERMITTED = True` for the study (M5), I accept red CI on these conditions: its parent is a `main` commit with green CI on Ubuntu, Windows and macOS; the commit changes only that one line; every failing test is listed in `scripts/live_flag_failures.json`; a reviewer has approved that exact commit; and its branch is never merged.
 ```
