@@ -45,6 +45,10 @@ class ApprovalUsed(RuntimeError):
     """This approval has already paid for an attempt."""
 
 
+class StudyStarted(RuntimeError):
+    """The one study is used: a model call was reserved for it."""
+
+
 class LedgerCorrupt(RuntimeError):
     """The ledger cannot be trusted. Nothing may be spent until a human has looked at it; it is never auto-repaired."""
 
@@ -136,6 +140,13 @@ class LedgerState:
     records: int = 0
     opening: Decimal = Decimal(0)                   # only the recorded opening balance, never later charges
     approvals_used: list[dict[str, Any]] = field(default_factory=list)
+    study_starts: dict[str, dict[str, Any]] = field(default_factory=dict)   # every start of the study by its id; "aborted" says why
+    study_used: str | None = None                   # the start that reserved the first model call. From then on there is no other
+
+    @property
+    def study_session(self) -> str | None:
+        """The one study session, once a model call was reserved for it."""
+        return None if self.study_used is None else self.study_starts[self.study_used]["session"]
 
     def used_by(self, approved: datetime) -> str | None:
         """The session that used the approval given at ``approved``: it claimed it, or anything was claimed or charged since."""
@@ -159,6 +170,8 @@ class SpendLedger:
         self.path = Path(path)
         self.mode = mode
         self._witness: Callable[[str, Decimal], None] | None = None
+        self.study_start: str | None = None         # the start of the study that this object claimed
+        self.on_study_used: Callable[[], None] | None = None    # called once, after the first reservation and before its call
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with _locked(self.path):
             records, tip, torn = self._read()
@@ -231,9 +244,16 @@ class SpendLedger:
                 state.opening += _recorded(r["amount_usd"])
             elif event == "approval_used":
                 state.approvals_used.append(r)
+                if r.get("study"):
+                    state.study_starts[r["study_start"]] = dict(r)
+            elif event == "study_start_aborted":
+                state.study_starts[r["study_start"]]["aborted"] = r["reason"]
             elif event == "reserve":
                 if r["reservation"] in state.open_reservations or r["reservation"] in state.settled_reservations:
                     raise LedgerCorrupt(f"reservation {r['reservation']} made twice")
+                start = r.get("study_start") or next((k for k, s in state.study_starts.items() if s["session"] == r["session"]), None)
+                if start is not None and state.study_used is None:
+                    state.study_used = state.study_starts[start]["study_start"]
                 worst = _recorded(r["worst_case_usd"])
                 state.open_reservations[r["reservation"]] = r
                 state.reserved += worst
@@ -300,15 +320,35 @@ class SpendLedger:
                 raise ValueError("an opening balance can only be recorded in a new ledger")
             self._append({"event": "opening_balance", "amount_usd": str(usd(amount)), "note": note}, tip, torn)
 
-    def claim(self, approved: datetime, *, session: str) -> None:
+    def claim(self, approved: datetime, *, session: str, study: bool = False) -> None:
         """Use up the approval given at ``approved``, or raise ``ApprovalUsed``. Looking and writing happen under one lock,
-        so of two starts at the same moment only one gets it."""
+        so of two starts at the same moment only one gets it. Once the study is used nothing can start any more (``StudyStarted``).
+        ``study`` records a start of it, which uses the study only with its first reservation."""
         with _locked(self.path):
             records, tip, torn = self._read()
-            used_by = self._state(records).used_by(approved)
+            state = self._state(records)
+            if state.study_session is not None:
+                raise StudyStarted(state.study_session)
+            mine = [r["session"] for r in state.study_starts.values()]
+            if session in (state.session_total if study else mine):
+                raise ValueError(f"the name {session!r} already belongs to another session")
+            used_by = state.used_by(approved)
             if used_by is not None:
                 raise ApprovalUsed(used_by)
-            self._append({"event": "approval_used", "approved_utc": approved.isoformat(), "session": session}, tip, torn)
+            self._append({"event": "approval_used", "approved_utc": approved.isoformat(), "session": session,
+                          **({"study": True, "study_start": tip} if study else {})}, tip, torn)
+            if study:
+                self.study_start = tip
+
+    def record_study_abort(self, reason: str) -> bool:
+        """That the claimed start of the study ended before any call was reserved. Returns False, and records nothing, if one was."""
+        with _locked(self.path):
+            records, tip, torn = self._read()
+            state = self._state(records)
+            if self.study_start is None or state.study_used is not None or "aborted" in state.study_starts[self.study_start]:
+                return state.study_used is None
+            self._append({"event": "study_start_aborted", "study_start": self.study_start, "reason": reason}, tip, torn)
+            return True
 
     def reserve(self, *, session: str, call: int, worst_case: Any, session_cap: Any, cumulative_cap: Any,
                 detail: dict[str, Any] | None = None) -> str:
@@ -317,6 +357,10 @@ class SpendLedger:
         with _locked(self.path):
             records, tip, torn = self._read()
             state = self._state(records)
+            if state.study_used not in (None, self.study_start) and session != CONSOLE_SESSION:
+                raise StudyStarted(state.study_session)
+            if self.study_start is not None and "aborted" in state.study_starts[self.study_start]:
+                raise LedgerCorrupt("this start of the study was already recorded as ended")
             total = state.session_total.get(session, Decimal(0))
             if total + worst > session_limit:
                 raise BudgetExceeded("session", f"{total} committed + {worst} worst case > {session_limit}")
@@ -325,7 +369,10 @@ class SpendLedger:
             reservation = hashlib.sha256(f"{tip}:{session}:{call}".encode()).hexdigest()[:24]
             self._append({"event": "reserve", "reservation": reservation, "session": session, "call": call,
                           "worst_case_usd": str(worst), "session_cap_usd": str(session_limit),
-                          "cumulative_cap_usd": str(cumulative_limit), "detail": detail or {}}, tip, torn)
+                          "cumulative_cap_usd": str(cumulative_limit), "detail": detail or {},
+                          **({"study_start": self.study_start} if self.study_start is not None else {})}, tip, torn)
+            if self.study_start is not None and state.study_used is None and self.on_study_used is not None:
+                self.on_study_used()
             return reservation
 
     def settle(self, reservation: str, *, charged: Any, basis: str, detail: dict[str, Any] | None = None) -> None:

@@ -1,7 +1,7 @@
 """Command line for one separately authorized model session. **While the gate is closed, ``run`` always refuses.**
 
-    python -m rewardbench.blindplay.live_session template
-    python -m rewardbench.blindplay.live_session run --authorization FILE --credential FILE --ledger FILE --out DIR
+    python -m rewardbench.blindplay.live_session template [--study --smoke-session DIR --ledger FILE]
+    python -m rewardbench.blindplay.live_session run --authorization FILE --credential FILE --ledger FILE --out DIR [--smoke-session DIR]
     python -m rewardbench.blindplay.live_session reconcile --ledger FILE [--charge ID --amount USD --note TEXT]
 
 ``template`` prints the provisional authorization for the owner to review, change and fill in. Printing it approves nothing.
@@ -30,7 +30,31 @@ def template() -> dict[str, Any]:
             "config_sha256": live_transport.build_config(settings).sha256(), **settings}
 
 
+def study_template(smoke_session: Path, ledger_path: Path) -> dict[str, Any]:
+    """The study's authorization for the owner to review and fill in: the smoke test's settings, with the study's three."""
+    smoke = live_transport.read_smoke_session(smoke_session)
+    if not ledger_path.is_file():
+        raise live_transport.LiveGateRefused(f"there is no ledger at {ledger_path}")
+    state = live_transport.open_known_ledger(ledger_path).state()
+    cumulative = smoke["config"]["cumulative_cap_usd"]
+    left = spend_ledger.usd(cumulative) - state.committed
+    prices = smoke["config"]["pricing"]
+    settings = {**live_transport.PILOT_CANDIDATE, **{k: v for k, v in prices.items() if k in live_transport.PILOT_CANDIDATE},
+                "pricing_source": prices["source"], "opening_balance_usd": f"{state.opening:f}", "cumulative_cap_usd": cumulative,
+                "max_episodes": live_transport.STUDY_EPISODES, "max_model_calls": live_transport.STUDY_MODEL_CALLS,
+                "session_cap_usd": f"{max(left, Decimal(0)):f}"}
+    try:
+        config_sha256 = live_transport.build_config(settings).sha256()
+    except ValueError as exc:
+        raise live_transport.LiveGateRefused(f"no study is possible with what is left, {settings['session_cap_usd']} USD: {exc}") from None
+    return {**template(), **settings, "schema": live_transport.STUDY_SCHEMA, "config_sha256": config_sha256,
+            "study": live_transport.STUDY_NAME, "smoke_session": smoke["session"], "smoke_git_commit": smoke["commit"],
+            "smoke_config_sha256": smoke["config_sha256"], "preregistered_commit": "OWNER_PREREGISTERED_COMMIT"}
+
+
 def confirmation_sentence(auth: live_transport.LiveAuthorization) -> str:
+    if live_transport.is_study(auth):
+        return f"START THE ONLY STUDY SESSION AND SPEND UP TO {auth.session_cap_usd} USD ON {auth.model_id}"
     return f"SPEND UP TO {auth.session_cap_usd} USD ON {auth.model_id}"
 
 
@@ -38,6 +62,9 @@ def require_human(auth: live_transport.LiveAuthorization, *, stdin: TextIO, stdo
     if not stdin.isatty():
         raise live_transport.LiveGateRefused("a person must confirm at a real terminal; input is not a terminal")
     sentence = confirmation_sentence(auth)
+    if live_transport.is_study(auth):
+        stdout.write("This is the one study session. This start uses up the approval file. The study itself is used up when its first model call is\n"
+                     "reserved in the ledger, also if that call fails or the study ends early after it. Then there is no second study.\n")
     stdout.write(f"This calls a real, paid API. Model {auth.model_id}, at most {auth.max_model_calls} calls, session cap "
                  f"${auth.session_cap_usd}, cumulative cap ${auth.cumulative_cap_usd}.\nType exactly: {sentence}\n> ")
     stdout.flush()
@@ -102,6 +129,8 @@ def reconcile(ledger_path: Path, charge: str | None, amount: str | None, note: s
     state = ledger.state()
     if charge is None and amount is None and note is None:
         stdout.write(f"Counted in total: {money(state.committed)}, of which {money(state.opening)} is the opening balance.\n")
+        for key, r in state.study_starts.items():
+            stdout.write(f"study start {r['session']}, {r['utc']}: {_study_start_status(state, key)}\n")
         for key, r in state.open_reservations.items():
             stdout.write(f"{key}  OPEN     {money(Decimal(r['worst_case_usd']))} (worst case)  session {r['session']}, call {r['call']}\n")
         for key, r in state.settled_reservations.items():
@@ -123,6 +152,14 @@ def reconcile(ledger_path: Path, charge: str | None, amount: str | None, note: s
         raise live_transport.LiveGateRefused("not confirmed; nothing was changed")
     ledger.reconcile(charge, charged=amount, note=str(note))
     stdout.write(f"Done. Counted in total now: {money(ledger.state().committed)}\n")
+
+
+def _study_start_status(state: spend_ledger.LedgerState, start: str) -> str:
+    if state.study_used == start:
+        return "a model call was reserved, so this is the one study"
+    if "aborted" in state.study_starts[start]:
+        return f"ended before any model call ({state.study_starts[start]['aborted']})"
+    return "no model call was reserved and no reason was recorded (still running, or it was cut off)"
 
 
 def check_browser() -> None:
@@ -186,10 +223,26 @@ def warn_about_an_old_key(session: live_transport.LiveSession, *, stderr: TextIO
         stderr.write(f"WARNING: the key file is {days} day{'s' if days > 1 else ''} old. If you made a new key since, stop with Ctrl+C and store that one.\n")
 
 
+STUDY_UNUSED = ("The study is not used up: no model call was reserved. This start is recorded in the ledger and must be reported. This approval "
+                "file is spent: another start needs a new approval file and a new --out folder.")
+
+
+def study_verdict(session: live_transport.LiveSession, reason: str) -> str:
+    """Whether the study is used, after a start of it ended without a finished session. Records a start that never reached a call."""
+    if live_transport.note_study_abort(session, reason):
+        return STUDY_UNUSED
+    try:
+        used = session.ledger.state().study_used is not None
+    except (spend_ledger.LedgerCorrupt, OSError):
+        return "The ledger cannot be read, so it is not known whether the study is used up. Nothing can start until it can be read."
+    return "The study is over: it is reported as it is, and there is no second one." if used else "This start was already recorded as ended."
+
+
 def explain_stop(exc: BaseException, session: live_transport.LiveSession, *, out: Path, ledger_path: Path, stderr: TextIO) -> None:
     """The session broke off without its report. Say what counts and what to do, instead of a traceback."""
     stderr.write(f"\nSTOPPED: the session broke off ({type(exc).__name__}: {model_gateway.redact(exc, 300)}). No further call is made.\n"
-                 f"This attempt is over and its approval is used: another attempt needs a new approval. Keep any records in {out} and report it.\n")
+                 + (study_verdict(session, f"the session broke off: {type(exc).__name__}") if live_transport.is_study(session.authorization) else
+                    "This attempt is over and its approval is used: another attempt needs a new approval.") + f" Keep any records in {out} and report it.\n")
     try:
         state = session.ledger.state()
     except (spend_ledger.LedgerCorrupt, OSError) as problem:
@@ -221,12 +274,16 @@ def run_session(session: live_transport.LiveSession, *, out: Path, ledger_path: 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rewardbench.blindplay.live_session", description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("template", help="print the provisional authorization; this approves nothing")
+    form = commands.add_parser("template", help="print the provisional authorization; this approves nothing")
+    form.add_argument("--study", action="store_true", help="for the study instead of the smoke test")
+    form.add_argument("--smoke-session", type=Path, help="study only: the folder with the smoke test's records")
+    form.add_argument("--ledger", type=Path, help="study only: the live ledger, for what is left of the cap")
     run = commands.add_parser("run", help="refuses while the live gate is closed")
     run.add_argument("--authorization", type=Path, required=True)
     run.add_argument("--credential", type=Path, required=True)
     run.add_argument("--ledger", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True, help="new, empty directory")
+    run.add_argument("--smoke-session", type=Path, help="study only: the folder with the smoke test's records")
     fix = commands.add_parser("reconcile", help="list the ledger's charges, or correct one from the provider's Console")
     fix.add_argument("--ledger", type=Path, required=True)
     fix.add_argument("--charge", help="the charge's id, as listed")
@@ -234,7 +291,14 @@ def main(argv: list[str] | None = None) -> int:
     fix.add_argument("--note", help="where that number comes from")
     args = parser.parse_args(argv)
     if args.command == "template":
-        print(json.dumps(template(), indent=2))
+        if args.study != bool(args.smoke_session and args.ledger) or bool(args.smoke_session) != bool(args.ledger):
+            parser.error("--study, --smoke-session and --ledger belong together")
+        try:
+            form_text = json.dumps(study_template(args.smoke_session, args.ledger) if args.study else template(), indent=2)
+        except (live_transport.LiveGateRefused, spend_ledger.LedgerCorrupt) as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return 3
+        print(form_text)
         return 0
     if args.command == "reconcile":
         try:
@@ -244,10 +308,12 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         return 0
     try:
-        session = live_transport.open_gate(authorization_path=args.authorization, credential_path=args.credential, ledger_path=args.ledger)
+        session = live_transport.open_gate(authorization_path=args.authorization, credential_path=args.credential, ledger_path=args.ledger,
+                                           **({"smoke_session": args.smoke_session} if args.smoke_session else {}))
         warn_about_an_old_key(session, stderr=sys.stderr)
         check_ready(session, args.out)
         confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
+        live_transport.check_study_ledger(session.authorization, session.ledger)    # money counted just now changes what is left
         require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
         live_transport.check_key(session)
     except KeyboardInterrupt:
@@ -270,7 +336,13 @@ def main(argv: list[str] | None = None) -> int:
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 - the host has already recorded it and closed everything
         explain_stop(exc, session, out=args.out, ledger_path=args.ledger, stderr=sys.stderr)
         return 4
+    finally:
+        live_transport.release_study(session)
     print(json.dumps(report, indent=2, default=str))
+    if live_transport.is_study(session.authorization) and live_transport.note_study_abort(
+            session, f"the session ended without a model call: {report['host_status']}"):
+        print(f"\nSTOPPED: {STUDY_UNUSED}", file=sys.stderr)
+        return 4
     return 0
 
 

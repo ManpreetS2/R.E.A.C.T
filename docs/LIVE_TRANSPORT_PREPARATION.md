@@ -120,6 +120,7 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
 | 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, any model but `claude-haiku-5-5` or any effort but `low`, any price below the list ([source](https://platform.claude.com/docs/en/about-claude/pricing), read 2026-12-26; both pinned in the code, so a recomputed hash does not help), not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, more than 1 episode or 30 model calls (also with a recomputed hash), opening balance below $0.106019, checkout dirty or not at the authorized commit |
 | 5 | Windows | Any other system. A Mac passes only with the owner's exact, dated decision ([wording](#the-same-steps-on-a-mac)) in `PROJECT.md` at the authorized commit, and only for one episode and at most 30 calls |
+| 5b | Study only | See [the study](#the-one-study-session-m5). A smoke-test file never needs or gets this |
 | 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
 | 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
 | 8 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
@@ -494,6 +495,98 @@ The settled charge is $0.0032, so the open one really cost $0.0012:
 
 It asks you to type `SET 3f9c0a71be5d42e86a10c7d4 TO $0.0012`. The old entry stays in the ledger's history. If the Console shows only whole cents,
 round up.
+
+## The one study session (M5)
+
+**Closed. Nothing here approves the study.** A smoke-test file keeps its limits (1 episode, 30 calls, $0.50). The study has its own file format
+and also needs all of this, or `run` refuses before it reads the key:
+
+* The file names the study and has exactly 10 episodes and 150 calls.
+* Windows. The Mac decision does not count here.
+* `PROJECT.md` at the authorized commit holds the decision below with a real date, and the pre-registration names the study's configuration hash
+  and the smoke test's configuration hash and commit.
+* The pre-registration also names the study's code, in the line `| Code of the study (git commit) | ... |` that the pre-registration tool prints. Copy
+  that commit into `preregistered_commit`. Between it and the authorized commit only `PROJECT.md` and the one line `LIVE_CALLS_PERMITTED = False`
+  may differ. If git cannot compare them, `run` refuses.
+* `--smoke-session` points to the smoke test's own records. They must be intact, from the real provider and from the commit named in the file, and
+  a tool call must have moved the game. The configuration is compared field by field: only episodes, calls and the session cap may differ.
+  These checks protect against mistakes, such as the wrong folder. They cannot detect someone who edits the records on purpose and makes the hashes
+  right again. Whether the smoke test *passed*, which includes comparing its cost with the Console, is something the code cannot check: your dated
+  decision below states it.
+* The same ledger holds that smoke test and has no open charge. The session cap is exactly what is left of the $1.00. If you count more money at
+  the Console question, the cap is wrong and `run` stops, unused: pre-register and authorize the new figure.
+
+**There is one study, and its first model call uses it up.** Before that call is sent, the ledger reserves its worst cost on disk. From that entry
+on, every later start is refused for good, also after a crash, a rejected first call (401, 429) or with a new approval, and so is a new smoke
+test. There is no resume. A file in your home folder (`.react-live-study.used`) repeats this, so an older copy of the ledger cannot forget it.
+
+**A start that breaks before its first call does not use the study up,** because no answer of the model can exist yet. Examples: the sandbox or the
+game does not start, you press Ctrl+C, or a file cannot be written. The ledger, whose entries are chained by hashes, must prove that no call was reserved.
+
+| When it stops | Study | Approval file |
+| --- | --- | --- |
+| Before "this approval is used" is recorded, for example a refused key or a wrong sentence | unused | can still be used |
+| After that, before the first reserved call | unused, and the start is recorded in the ledger | **spent: write a new one**, and give `--out` a new name |
+| After the first reserved call | **used for good** | spent |
+
+Every start is listed by `reconcile --ledger FILE`, with the reason if one could be recorded, and belongs in the study's report. Only one start can
+run at a time. If the message says that the ledger cannot be read, nothing can start until it can.
+
+Proposed wording for `PROJECT.md`:
+
+> On YYYY-MM-DD, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at most 150
+> model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, including my check of its cost in
+> the Console, and the pre-registration record of section 14 is in this file. The study is used up when its first model call is reserved in
+> the ledger. If it ends early after that, it is reported as it is, and it is not repeated or resumed. A start that breaks before that has
+> seen no answer of the model. It is reported too, and may be started again with a new approval file.
+
+This prints the file to review and fill in, with the hashes and the exact cap. It sends nothing:
+
+```powershell
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session template --study --smoke-session SMOKE_FOLDER --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl"
+```
+
+`run` is the smoke test's command plus `--smoke-session SMOKE_FOLDER`. Its sentence is `START THE ONLY STUDY SESSION AND SPEND UP TO … USD ON claude-haiku-5-5`.
+
+### Will 150 calls fit?
+
+Simulated on 2026-12-27 with a mock server, the real gateway and the strict reservation. The smoke test is assumed to have cost $0.03, so the cap is $0.863981.
+"Likely" assumes about 3 bytes per token and 1,196 tokens per picture. "Pessimistic" bills the protocol's estimate and the full 2,048 output tokens every time.
+"Every call at its reservation" bills the strict upper bound each time, which should not happen; its
+stops below 80 calls come from the 90,000-token check on what the provider reports.
+
+| Each reply | Likely | Pessimistic | Every call at its reservation |
+| --- | --- | --- | --- |
+| 1 action, no text | 150 calls, $0.29 | 150 calls, $0.46 | money ends it at call 103 |
+| 1 action, 300 characters | 150 calls, $0.42 | 150 calls, $0.62 | money ends it at call 85 |
+| 1 action, 1,000 characters | context limit after 123 calls, $0.49 | money ends it at call 118, $0.67 | 53 calls |
+| 2 actions, 300 characters | 150 calls, $0.60 | money ends it at call 135, $0.68 | 61 calls |
+| 4 actions, 300 characters | context limit after 103 calls, $0.48 | the same, $0.60 | 36 calls |
+| 8 actions, 300 characters | context limit after 57 calls, $0.27 | the same, $0.33 | 21 calls |
+
+* The highest reservation is $0.14 for one action and 300 characters, and up to $0.26 with more. It jumps from about $0.02 when a request passes 100,000 bytes, because the
+  strict count then assumes the higher price. So up to that much of the money can stay unused at the end.
+* Requests stay under 2 MB (limit 20 MB). At most about 510 game requests were used (limit 1,000), so that limit should not matter.
+* No limit was changed, and none may be: see below.
+
+### Estimate from the real smoke test (M1, 2026-12-26)
+
+**An estimate from one unfinished flight, not a result.** M1 made 30 calls with 51 actions, 1,165 frames, 335,002 input and 5,916 output tokens for
+$0.0364582. $0.8575228 is left, so that would be the study's session cap. The Console check is still open and could change it.
+
+| Question | Estimate |
+| --- | --- |
+| What stops the study first | **The 150 calls.** At M1's pace that is about 5,800 frames in all |
+| Flights finished, of 10 | **About 3 (2 to 4).** The baselines crashed after 1,283 to 1,968 frames, which is 33 to 51 calls at M1's 39 frames per call. If the model stays in the air longer, fewer |
+| Calls needed for all 10 | About 330 to 510 |
+| Cost of 150 calls | **About $0.55** (M1's input grew by about 410 tokens per call). The simulation repeats M1's first 30 calls within 3% |
+| Money limit | Not reached, but close: the last call reserves about $0.20 on top of the $0.54 already spent |
+| Context limit (90,000 estimated) | Second closest: 59,000 to 85,000 at call 150 with 100 to 400 characters of text per reply. With 500 it ends the study at call 143, with 800 at call 110 |
+| Game requests | About 250 of 1,000 |
+
+**Consequence.** The study will most likely be reported as cut short, for example "x landings / 3 finished flights, 10 planned". Protocol section 8 forbids
+changing the prompt, keys, effort, thinking or budgets because of how the model played, so this is not a reason to change them. The owner can run
+the study as accepted, or not run it. Raising a limit now would be a change of the protocol after seeing the model play.
 
 ## Scripted baselines and `--max-requests` (Mission 018)
 
