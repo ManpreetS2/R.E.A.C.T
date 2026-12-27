@@ -155,7 +155,7 @@ def build_label(manifest: dict[str, Any], session_sha256: str, episodes: list[di
     known = results.player_kind(host, manifest)
     kind = {"mock": results.MOCK_LABEL, "ai": "AI PLAYER (as recorded)", "scripted": "SCRIPTED NON-AI PLAYER (as recorded)",
             "unknown": "PLAYER TYPE UNKNOWN (host record missing or inconsistent)"}[known]
-    return {"banner": BANNER, "session_sha256_prefix": session_sha256[:12], "player_label": player["label"],
+    return {"banner": BANNER, "session_sha256_prefix": session_sha256[:12], "player_label": results.public_label(player["label"]),
             "player_is_ai": None if known == "unknown" else bool(player["is_ai"]), "player_kind": kind, "mock_model": known == "mock",
             "outcomes": {e["episode"]: e["outcome"] for e in episodes}}
 

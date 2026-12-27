@@ -190,6 +190,57 @@ def test_neither_file_holds_a_local_path(tmp_path, monkeypatch, capsys, path):
     assert summary["integrity"]["replay_receipt"]["original"].replace("\\", "/") == f"{sr.SESSION}/referee"
 
 
+@pytest.mark.parametrize("path", [r"..\bob\x", r"~\bob\x", r"\Users\bob\x", "../bob/x", "~/bob/x", "./bob/x", r"runs\bob\x", "runs/bob/x", r"bob smith\x",
+                                  r"runs\\bob\\x"])
+def test_an_error_text_holds_no_path_of_any_kind(tmp_path, monkeypatch, replayed, path):
+    for text in (f"could not open {path!r}", f"could not open '{path}': denied", *([f"could not open {path}"] if " " not in path else [])):
+        for field in ("error", "reasons", "problems"):
+            assert "bob" not in str(sr.without_local_paths({field: [text]}, tmp_path)), text
+    root = _study(tmp_path / "s")
+    monkeypatch.setattr(results, "_replay_copy", lambda ref: {"reproduced": False, "original": "s/referee", "error": f"No file: {path!r}"})
+    monkeypatch.chdir(tmp_path)
+    made = sr.build(Path("s"))
+    assert "bob" not in made["text"] + json.dumps(made["summary"]) and "No file" in made["text"]
+    assert made["summary"]["header"]["session_dir"] == sr.SESSION and made["summary"]["integrity"]["replay_receipt"]["original"] == f"{sr.SESSION}/referee"
+    assert root.is_dir()
+
+
+@pytest.mark.parametrize("text", ["referee/session.json missing or unreadable", "referee/screenshots/000001.png is missing", "1/2 of 10",
+                                  "host_transcript.jsonl and referee/player_transcript.jsonl do not record the same screenshots", "host status 'x' (not 'closed')"])
+def test_our_own_file_names_stay_readable(tmp_path, text):
+    assert sr.without_local_paths({"problems": [text]}, tmp_path) == {"problems": [text]}
+
+
+# ---------------------------------------------------------------- the name of the person who approved
+NAMED = "claude-haiku-5-5 (AI, authorized by Jane Q. Doe (owner))"
+
+
+@pytest.mark.parametrize("label,public", [
+    (NAMED, "claude-haiku-5-5 (AI)"), ("x (AI, Authorised by\nJane)", "x (AI)"), ("x authorized by Jane", "x"), ("pytest (NOT AI)", "pytest (NOT AI)"),
+    ("unavailable", "unavailable"), (None, None)])
+def test_the_public_label_has_no_name(label, public):
+    assert results.public_label(label) == public
+
+
+@pytest.mark.parametrize("kind", ["study", "smoke"])
+def test_no_published_file_names_who_approved(tmp_path, replayed, capsys, kind):
+    root = _study(tmp_path / "s") if kind == "study" else _as_ai(tmp_path / "s", episodes=(1,), planned=1, calls=30, cap="0.50")
+    path = root / "referee" / "session.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["player"]["label"] = NAMED
+    path.write_text(json.dumps(data), encoding="utf-8")
+    before = R._digest(root)
+    assert sr.main(["report", str(root), "--out", str(tmp_path / "o")]) == 0
+    assert "Jane" not in capsys.readouterr().out
+    for name in ("REPORT.md", "report.json"):
+        assert "Jane" not in (tmp_path / "o" / name).read_text(encoding="utf-8")
+    report = json.loads((tmp_path / "o" / "report.json").read_text(encoding="utf-8"))
+    assert report["kind"] == kind and report["summary"]["header"]["player_label"] == "claude-haiku-5-5 (AI)"
+    label = footage.build_label(data, "0" * 64, [], json.loads((root / "host_session.json").read_text(encoding="utf-8")))
+    assert label["player_label"] == "claude-haiku-5-5 (AI)" and label["player_kind"].startswith("AI PLAYER")
+    assert R._digest(root) == before, "the raw evidence keeps the name"
+
+
 @pytest.mark.parametrize("text", ["2 / 10", "10/10", "docs/a.md", "https://platform.claude.com/x/y", "a/b\\c", "ratio 1/2, and/or", "<run-clone>\\runs\\x"])
 def test_ordinary_text_is_left_alone(tmp_path, text):
     assert sr.without_local_paths({"a": [text, 1, None]}, tmp_path) == {"a": [text, 1, None]}
