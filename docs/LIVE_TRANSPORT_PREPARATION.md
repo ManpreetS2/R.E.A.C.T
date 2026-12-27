@@ -572,7 +572,7 @@ stops below 80 calls come from the 90,000-token check on what the provider repor
 ### Estimate from the real smoke test (M1, 2026-12-26)
 
 **An estimate from one unfinished flight, not a result.** M1 made 30 calls with 51 actions, 1,165 frames, 335,002 input and 5,916 output tokens for
-$0.0364582. $0.8575228 is left, so that would be the study's session cap. The Console check is still open and could change it.
+$0.0364582. $0.8575228 is left, so that would be the study's session cap. The owner read "About 4 cents" in the Console on 2026-12-27, which fits the ledger.
 
 | Question | Estimate |
 | --- | --- |

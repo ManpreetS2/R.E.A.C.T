@@ -20,7 +20,7 @@ This approves nothing. Each owner step needs the owner's own decision at that mo
    It prints only. `NOT FINISHED` means that lines marked `OWNER:` are still open. In the same change, add the dated study decision from
    `docs/LIVE_TRANSPORT_PREPARATION.md` ("The one study session").
    Every other decision must also be in `PROJECT.md` by then, above all the one for step 7. After the record only the study decision may be added, or the study
-   is refused (#96).
+   is refused (#96). Added later, it must be its paragraph alone, without a heading.
 7. **Have the flag commit made and reviewed** on its own branch, never merged, as for M1. It needs its own dated decision about the red CI, because the M1 one covers M1 only.
    Proposed wording, not decided:
 
