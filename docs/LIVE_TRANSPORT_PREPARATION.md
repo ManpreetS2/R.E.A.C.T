@@ -505,20 +505,40 @@ and also needs all of this, or `run` refuses before it reads the key:
 * Windows. The Mac decision does not count here.
 * `PROJECT.md` at the authorized commit holds the decision below with a real date, and the pre-registration names the study's configuration hash
   and the smoke test's configuration hash and commit.
+* The pre-registration also names the study's code, in the line `| Code of the study (git commit) | ... |` that the pre-registration tool prints. Copy
+  that commit into `preregistered_commit`. Between it and the authorized commit only `PROJECT.md` and the one line `LIVE_CALLS_PERMITTED = False`
+  may differ. If git cannot compare them, `run` refuses.
 * `--smoke-session` points to the smoke test's own records. They must be intact, from the real provider and from the commit named in the file, and
   a tool call must have moved the game. The configuration is compared field by field: only episodes, calls and the session cap may differ.
-  Whether the smoke test *passed* stays your decision; the code cannot check the Console.
+  These checks protect against mistakes, such as the wrong folder. They cannot detect someone who edits the records on purpose and makes the hashes
+  right again. Whether the smoke test *passed*, which includes comparing its cost with the Console, is something the code cannot check: your dated
+  decision below states it.
 * The same ledger holds that smoke test and has no open charge. The session cap is exactly what is left of the $1.00. If you count more money at
   the Console question, the cap is wrong and `run` stops, unused: pre-register and authorize the new figure.
 
-**It starts once.** The ledger and a file in your home folder (`.react-live-study.used`) both record the start before the first call. Either one refuses every later start,
-also after a crash, also if no call was made, also with a new approval. There is no resume. A key that is refused in the free check does not use it up.
+**There is one study, and its first model call uses it up.** Before that call is sent, the ledger reserves its worst cost on disk. From that entry
+on, every later start is refused for good, also after a crash, a rejected first call (401, 429) or with a new approval, and so is a new smoke
+test. There is no resume. A file in your home folder (`.react-live-study.used`) repeats this, so an older copy of the ledger cannot forget it.
+
+**A start that breaks before its first call does not use the study up,** because no answer of the model can exist yet. Examples: the sandbox or the
+game does not start, you press Ctrl+C, or a file cannot be written. The ledger, whose entries are chained by hashes, must prove that no call was reserved.
+
+| When it stops | Study | Approval file |
+| --- | --- | --- |
+| Before "this approval is used" is recorded, for example a refused key or a wrong sentence | unused | can still be used |
+| After that, before the first reserved call | unused, and the start is recorded in the ledger | **spent: write a new one**, and give `--out` a new name |
+| After the first reserved call | **used for good** | spent |
+
+Every start is listed by `reconcile --ledger FILE`, with the reason if one could be recorded, and belongs in the study's report. Only one start can
+run at a time. If the message says that the ledger cannot be read, nothing can start until it can.
 
 Proposed wording for `PROJECT.md`:
 
-> On YYYY-MM-DD, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at most 150 model
-> calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, and the pre-registration record of section 14
-> is in this file. The session starts once. If it crashes or ends early, it is reported as it is, and it is not repeated or resumed.
+> On YYYY-MM-DD, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at most 150
+> model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, including my check of its cost in
+> the Console, and the pre-registration record of section 14 is in this file. The study is used up when its first model call is reserved in
+> the ledger. If it ends early after that, it is reported as it is, and it is not repeated or resumed. A start that breaks before that has
+> seen no answer of the model. It is reported too, and may be started again with a new approval file.
 
 This prints the file to review and fill in, with the hashes and the exact cap. It sends nothing:
 

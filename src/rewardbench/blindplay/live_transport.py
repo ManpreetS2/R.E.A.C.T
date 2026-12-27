@@ -13,7 +13,8 @@ Opening the gate takes all of the following, checked in this order, and each fai
 4. Windows; a Mac only when the authorized commit's ``PROJECT.md`` holds the owner's dated decision for the smoke test,
 5. an owner-supplied credential file outside the repository, private to the user, in the documented key format,
 6. for the one study session (``StudyAuthorization``) also: only Windows, the owner's dated study decision and this exact configuration in
-   the committed ``PROJECT.md``, and the smoke test's own records, from this ledger, equal in every setting but the three that may differ,
+   the committed ``PROJECT.md``, the pre-registered code but for the flag line,
+   and the smoke test's own records, from this ledger, equal in every setting but the three that may differ,
 7. a live ledger whose opening balance includes the spending already recorded elsewhere, and which is the same ledger every
    earlier live session used, not an older copy (a note beside the credential file and one in the home folder remember it).
 
@@ -37,7 +38,7 @@ import stat
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -101,9 +102,12 @@ MAC_DECISION = (
 # The study starts only once this decision, dated, is a paragraph of PROJECT.md at the authorized commit.
 STUDY_DECISION = (
     "On YYYY-MM-DD, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at "
-    "most 150 model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, and the "
-    "pre-registration record of section 14 is in this file. The session starts once. If it crashes or ends early, it is reported as it "
-    "is, and it is not repeated or resumed.")
+    "most 150 model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, including my check "
+    "of its cost in the Console, and the pre-registration record of section 14 is in this file. The study is used up when its first model "
+    "call is reserved in the ledger. If it ends early after that, it is reported as it is, and it is not repeated or resumed. A start that "
+    "breaks before that has seen no answer of the model. It is reported too, and may be started again with a new approval file.")
+FLAG_FILE = "src/rewardbench/blindplay/model_gateway.py"
+FLAG_LINE = "\nLIVE_CALLS_PERMITTED = {}\n"
 DISABLED_MESSAGE = ("live model calls are disabled (model_gateway.LIVE_CALLS_PERMITTED is False). Enabling them needs owner "
                     "authorization, pre-registration and a reviewed commit; see docs/LIVE_TRANSPORT_PREPARATION.md")
 
@@ -156,6 +160,7 @@ class StudyAuthorization(LiveAuthorization):
     smoke_session: str
     smoke_git_commit: str
     smoke_config_sha256: str
+    preregistered_commit: str
 
 
 def is_study(auth: LiveAuthorization) -> bool:
@@ -268,8 +273,21 @@ def _platform() -> str:
 
 def _committed_project_file(commit: str) -> "str | None":
     """``PROJECT.md`` as committed, not as it lies in the folder, or None if it cannot be read."""
+    return _committed_file(commit, "PROJECT.md")
+
+
+def _committed_file(commit: str, name: str) -> "str | None":
+    return _git_output("show", f"{commit}:{name}")
+
+
+def _changed_files(old: str, new: str) -> "set[str] | None":
+    listed = _git_output("diff", "--name-only", "--no-renames", "-z", old, new, "--")
+    return None if listed is None else set(listed.split("\0")) - {""}
+
+
+def _git_output(*args: str) -> "str | None":
     try:
-        shown = subprocess.run(["git", "show", f"{commit}:PROJECT.md"], cwd=REPOSITORY, capture_output=True, timeout=10)
+        shown = subprocess.run(["git", *args], cwd=REPOSITORY, capture_output=True, timeout=10)
         return shown.stdout.decode("utf-8") if shown.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
@@ -313,6 +331,28 @@ def _check_study_decision(auth: StudyAuthorization, *, now: datetime) -> None:
                                         ("smoke test's commit", auth.smoke_git_commit)) if value not in str(text)]
     if missing:
         raise LiveGateRefused(f"PROJECT.md at the authorized commit does not pre-register the {' or the '.join(missing)} (protocol section 14)")
+    if not re.fullmatch(r"[0-9a-f]{40}", auth.preregistered_commit) or code_line(auth.preregistered_commit) not in str(text).splitlines():
+        raise LiveGateRefused(f"PROJECT.md at the authorized commit does not have this line of the pre-registration: {code_line(auth.preregistered_commit)}")
+
+
+def code_line(commit: str) -> str:
+    """The line of the pre-registration record (protocol section 14) that names the study's code."""
+    return f"| Code of the study (git commit) | `{commit}` |"
+
+
+def _check_code(auth: StudyAuthorization) -> None:
+    """What runs is what was pre-registered. Only ``PROJECT.md`` and the one flag line may have changed since."""
+    changed = _changed_files(auth.preregistered_commit, auth.git_commit)
+    if changed is None:
+        raise LiveGateRefused("git cannot compare the authorized commit with the pre-registered one, so the code cannot be checked")
+    other = sorted(changed - {"PROJECT.md", FLAG_FILE})
+    if other:
+        raise LiveGateRefused(f"the code is not the pre-registered one: {len(other)} other files changed since, first {other[:5]}. Only PROJECT.md and the "
+                              "flag line may change")
+    before, after = _committed_file(auth.preregistered_commit, FLAG_FILE), _committed_file(auth.git_commit, FLAG_FILE)
+    closed, opened = FLAG_LINE.format(False), FLAG_LINE.format(True)
+    if before is None or after is None or before.count(closed) != 1 or before.replace(closed, opened) != after:
+        raise LiveGateRefused(f"{FLAG_FILE} differs from the pre-registered one by something else than the flag line")
 
 
 def read_smoke_session(folder: Path) -> dict[str, Any]:
@@ -363,15 +403,15 @@ def _check_same_as_smoke(auth: StudyAuthorization, config: model_gateway.Gateway
 
 
 def check_study_ledger(auth: LiveAuthorization, ledger: spend_ledger.SpendLedger) -> None:
-    """The study starts once, after the smoke test of this ledger, with exactly what is left. Nothing to check for a smoke test."""
-    if not is_study(auth):
-        return
+    """Nothing starts once the study is used, not even a smoke test. The study itself starts after the smoke test of this ledger, with
+    exactly what is left."""
     state = ledger.state()
     if state.study_session is not None:
         raise _study_used(state.study_session)
-    if os.path.lexists(_study_marker()):
-        raise _study_used("(see the ledger)")
-    if auth.smoke_session not in {r["session"] for r in state.approvals_used}:
+    _check_study_marker(state)
+    if not is_study(auth):
+        return
+    if auth.smoke_session not in {r["session"] for r in state.approvals_used if not r.get("study")}:
         raise LiveGateRefused(f"this ledger has no smoke test called {auth.smoke_session!r}")
     if state.open_reservations:
         raise LiveGateRefused("the ledger has charges whose real cost is unknown; settle them with the reconcile command first (protocol section 6)")
@@ -686,6 +726,7 @@ class LiveSession:
     transport: AnthropicLiveTransport
     ledger: spend_ledger.SpendLedger
     credential_age: timedelta = timedelta(0)
+    held: list[Any] = field(default_factory=list)       # the lock of a running study
 
 
 _KEY_PROBLEMS = {
@@ -768,10 +809,15 @@ def _check_ledger_note(note: Path, ledger_path: Path) -> str | None:
 
 def _write_ledger_note(note: Path, ledger_path: Path, tip: str, committed: Decimal) -> None:
     _check_ledger_note(note, ledger_path)   # another start may have chosen another ledger meanwhile
+    _write_durably(note, {"ledger": str(Path(ledger_path).resolve()), "tip_sha256": tip, "committed_usd": str(committed)})
+
+
+def _write_durably(note: Path, content: dict[str, Any]) -> None:
+    """Replace the whole file at once, so that a crash leaves either the old or the new one."""
     fresh = note.with_name(f"{note.name}.{os.getpid()}.tmp")
     try:
         with open(fresh, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"ledger": str(Path(ledger_path).resolve()), "tip_sha256": tip, "committed_usd": str(committed)}) + "\n")
+            f.write(json.dumps(content) + "\n")
             f.flush()
             os.fsync(f.fileno())
         for attempt in range(5):
@@ -820,8 +866,54 @@ def _study_marker() -> Path:
 
 
 def _study_used(session: str) -> LiveGateRefused:
-    return LiveGateRefused(f"the one study session has already been started, as {session}. It is reported as it is. There is no second one, "
-                           "whatever happened to it and whatever a new approval says (protocol section 8)")
+    return LiveGateRefused(f"the one study session has already been started, as {session}, and a model call was reserved for it. It is reported as it is. "
+                           "There is no second one, whatever happened to it and whatever a new approval says (protocol section 8), and no further smoke test")
+
+
+def _check_study_marker(state: spend_ledger.LedgerState) -> None:
+    """The file in the home folder repeats what the ledger says about the study, so that an older ledger cannot forget it. A ledger that knows
+    the marked start and holds no reservation for it proves that no call was made."""
+    marker = _study_marker()
+    if not os.path.lexists(marker):
+        return
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        used, start, session = data["used"], data["study_start"], str(data["session"])
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise LiveGateRefused(f"{marker} cannot be read, so it is not known whether the study was already used") from None
+    if used is not False:
+        raise _study_used(session)
+    if start not in state.study_starts:
+        raise LiveGateRefused(f"{marker} names a start of the study, {session}, that this ledger does not hold. Use the ledger of that start")
+
+
+def _claim_study(session: LiveSession, session_id: str) -> None:
+    """After the ledger recorded this start: the marker for it, and for its first reservation."""
+    said = {"session": session_id, "ledger": str(session.ledger.path), "study_start": session.ledger.study_start}
+
+    def used() -> None:
+        try:
+            _write_durably(_study_marker(), {**said, "used": True})
+        except LiveGateRefused as exc:      # the ledger holds the reservation, so the study is used. The call is not made
+            raise spend_ledger.LedgerCorrupt(str(exc)) from None
+
+    session.ledger.on_study_used = used
+    _write_durably(_study_marker(), {**said, "used": False})
+
+
+def _hold_study(session: LiveSession) -> None:
+    """Only one start of the study at a time. The operating system frees the lock when the process ends, however it ends."""
+    lock = spend_ledger._locked(_study_marker(), timeout=0)
+    try:
+        lock.__enter__()
+    except spend_ledger.LedgerCorrupt:
+        raise LiveGateRefused("another start of the study is running right now, so this one was refused. Nothing was used up by it") from None
+    session.held.append(lock)
+
+
+def release_study(session: LiveSession) -> None:
+    while session.held:
+        session.held.pop().__exit__(None, None, None)
 
 
 def refuse_used_approval(session: LiveSession) -> None:
@@ -836,29 +928,65 @@ def refuse_used_approval(session: LiveSession) -> None:
 
 
 def claim_approval(session: LiveSession, session_id: str) -> None:
-    """Use up this approval, whatever happens next. Refuses unless this start is the only one that ever got it, on record.
+    """Use up this approval, whatever happens next. For the study this records a start; the study itself is used only when its first model
+    call is reserved. Refuses unless this start is the only one that ever got it, on record.
 
     The ledger entry is written under the ledger's lock. The marker in the home folder is created exclusively by the operating
     system, so a second copy of the ledger cannot renew an approval either."""
     approved = _utc(session.authorization.approved_utc, "approved_utc")
     study = is_study(session.authorization)
-    markers = [_study_marker(), _approval_marker(approved)] if study else [_approval_marker(approved)]
+    marker = _approval_marker(approved)
     try:
+        if study:
+            _hold_study(session)
+            check_study_ledger(session.authorization, session.ledger)       # again, now that no other start can come between
         session.ledger.claim(approved, session=session_id, study=study)
-        for marker in markers:
-            with open(marker, "x", encoding="utf-8") as f:
-                f.write(json.dumps({"session": session_id, "ledger": str(session.ledger.path)}) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
+        with open(marker, "x", encoding="utf-8") as f:
+            f.write(json.dumps({"session": session_id, "ledger": str(session.ledger.path)}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        if study:
+            _claim_study(session, session_id)
+    except LiveGateRefused as exc:
+        if session.ledger.study_start is None:
+            raise
+        raise _not_started(session, exc) from None
+    except ValueError as exc:
+        raise LiveGateRefused(f"{exc}; give --out a new name. Nothing was started or used up") from None
     except spend_ledger.StudyStarted as exc:
         raise _study_used(str(exc)) from None
     except spend_ledger.ApprovalUsed as exc:
         raise _used(str(exc)) from None
     except FileExistsError:
-        raise (_study_used if study and marker == _study_marker() else _used)("(see the ledger)") from None
+        if study:
+            raise _not_started(session, _used("(see the ledger)")) from None
+        raise _used("(see the ledger)") from None
     except (OSError, spend_ledger.LedgerCorrupt) as exc:
+        if study:
+            raise _not_started(session, exc) from None
         raise LiveGateRefused(f"cannot record that this approval is used, so nothing was started or spent ({type(exc).__name__}: {exc}). "
                               "If the next start says it was already used, it needs a new approval") from None
+
+
+def _not_started(session: LiveSession, why: Exception) -> LiveGateRefused:
+    """The start could not be recorded completely. No call was reserved, so the study is still unused."""
+    spent = "This approval file is spent: write a new one for the next start."
+    if session.ledger.study_start is None:      # the ledger itself failed, perhaps after its entry was written
+        spent = "If the next start says that this approval was already used, write a new approval file."
+    else:
+        note_study_abort(session, f"the start could not be recorded: {type(why).__name__}")
+    return LiveGateRefused(f"the study was not started ({type(why).__name__}: {why}). No model was called and nothing was spent. The study is not used up. {spent}")
+
+
+def note_study_abort(session: LiveSession, reason: str) -> bool:
+    """Record a start of the study that ended before its first reserved call. False if a call was reserved, or if nobody can tell."""
+    try:
+        return session.ledger.record_study_abort(reason)
+    except (spend_ledger.LedgerCorrupt, OSError):
+        try:
+            return session.ledger.state().study_used is None
+        except (spend_ledger.LedgerCorrupt, OSError):
+            return False
 
 
 def open_known_ledger(ledger_path: Path) -> spend_ledger.SpendLedger:
@@ -888,6 +1016,7 @@ def open_gate(*, authorization_path: Path, credential_path: Path, ledger_path: P
     _check_platform(auth, now=moment)
     if is_study(auth):
         _check_study_decision(auth, now=moment)
+        _check_code(auth)
         _check_same_as_smoke(auth, config, smoke_session)
     elif smoke_session is not None:
         raise LiveGateRefused("--smoke-session belongs to the study; this authorization is for a smoke test")

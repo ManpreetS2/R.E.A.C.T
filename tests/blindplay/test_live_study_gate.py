@@ -9,6 +9,7 @@ import hashlib
 import importlib.util
 import json
 import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +26,8 @@ api, live_flag, loopback_only, owner = t.api, t.live_flag, t.loopback_only, t.ow
 REJECTED = (401, {}, t.api_error("authentication_error", "x"))
 SMOKE_COMMIT = t.COMMIT
 STUDY_COMMIT = "d" * 40
+PREREGISTERED = "c" * 40
+FLAG_OFF, FLAG_ON = (f"A = 1\nLIVE_CALLS_PERMITTED = {value}\nB = 2\n" for value in (False, True))
 
 
 def _edit(path, change):
@@ -54,17 +57,21 @@ def ready(owner, api, live_flag, monkeypatch, tmp_path, capsys):
     assert live_session.main(["template", "--study", "--smoke-session", str(smoke), "--ledger", str(owner["ledger"])]) == 0
     now = datetime.now(timezone.utc)
     form = {**json.loads(capsys.readouterr().out), "approved_by": "pytest", "approved_utc": now.isoformat(), "git_commit": STUDY_COMMIT,
+            "preregistered_commit": PREREGISTERED,
             "expires_utc": (now + timedelta(days=1)).isoformat(), "pricing_verified_utc": now.isoformat()}
     owner["authorization"].write_text(json.dumps(form), encoding="utf-8")
     text = {"project": _project(form)}
     monkeypatch.setattr(lt, "_committed_project_file", lambda commit: text["project"] if commit == STUDY_COMMIT else None)
-    return SimpleNamespace(owner=owner, smoke=smoke, form=form, text=text, tmp=tmp_path, api=api, monkeypatch=monkeypatch, capsys=capsys)
+    code = {"changed": {"PROJECT.md", lt.FLAG_FILE}, PREREGISTERED: FLAG_OFF, STUDY_COMMIT: FLAG_ON}
+    monkeypatch.setattr(lt, "_changed_files", lambda old, new: code["changed"] if (old, new) == (PREREGISTERED, STUDY_COMMIT) else None)
+    monkeypatch.setattr(lt, "_committed_file", lambda commit, name: code.get(commit) if name == lt.FLAG_FILE else None)
+    return SimpleNamespace(owner=owner, smoke=smoke, form=form, text=text, code=code, tmp=tmp_path, api=api, monkeypatch=monkeypatch, capsys=capsys)
 
 
 def _project(form):
     decided = lt.STUDY_DECISION.replace("YYYY-MM-DD", "2026-12-01")
     return (f"# Project\n\n> {decided}\n\nPre-registration: configuration {form['config_sha256']}, smoke test {form['smoke_config_sha256']} "
-            f"at {form['smoke_git_commit']}\n")
+            f"at {form['smoke_git_commit']}\n{lt.code_line(form['preregistered_commit'])}\n")
 
 
 def _open(ready, **kwargs):
@@ -134,7 +141,7 @@ def test_a_smoke_file_cannot_become_a_study(ready):
         ready.owner["authorization"].write_text(json.dumps({**ready.form, **change}), encoding="utf-8")
         with pytest.raises(lt.LiveGateRefused):
             _open(ready)
-    plain = {k: v for k, v in ready.form.items() if k not in ("study", "smoke_session", "smoke_git_commit", "smoke_config_sha256")}
+    plain = {k: v for k, v in ready.form.items() if k not in ("study", "smoke_session", "smoke_git_commit", "smoke_config_sha256", "preregistered_commit")}
     for schema, why in ((lt.STUDY_SCHEMA, "exactly the template"), (lt.AUTHORIZATION_SCHEMA, "smoke test is approved|session cap")):
         ready.owner["authorization"].write_text(json.dumps({**plain, "schema": schema}), encoding="utf-8")
         with pytest.raises(lt.LiveGateRefused, match=why):
@@ -167,7 +174,7 @@ def test_the_study_runs_only_on_windows_even_with_the_mac_decision(ready, system
 @pytest.mark.parametrize("change", [
     lambda text: None, lambda text: "", lambda text: text.replace("2026-12-01", "YYYY-MM-DD"), lambda text: text.replace("2026-12-01", "2999-01-01"),
     lambda text: text.replace("2026-12-01", "2026-13-01"), lambda text: text.replace("$1.00", "$2.00"),
-    lambda text: text.replace("> On", "> Not decided: On"), lambda text: text.replace(" The session starts once.", "")])
+    lambda text: text.replace("> On", "> Not decided: On"), lambda text: text.replace(" It is reported too, and", "")])
 def test_the_study_needs_the_exact_dated_decision(ready, change):
     ready.text["project"] = change(ready.text["project"])
     with pytest.raises(lt.LiveGateRefused, match="dated decision"):
@@ -270,7 +277,7 @@ def test_money_counted_at_the_question_changes_the_cap_so_the_start_is_refused_u
 # ---------------------------------------------------------------- once
 def test_the_study_asks_its_own_question(ready):
     code, server, shown = _run(ready, ready.tmp / "study", typed="0\n" + t.SENTENCE)
-    assert code == 3 and "not confirmed" in shown.err and "started once" in shown.out and server.requests == []
+    assert code == 3 and "not confirmed" in shown.err and "used up when its first model call" in shown.out and server.requests == []
     assert sl.SpendLedger(ready.owner["ledger"], mode=sl.MODE_LIVE).state().study_session is None
 
 
@@ -283,19 +290,130 @@ def test_a_finished_study_cannot_be_started_again_with_a_new_approval(ready):
     assert server.requests == [] and not (ready.tmp / "study-2").exists()
 
 
-@pytest.mark.parametrize("broken", [KeyboardInterrupt(), RuntimeError("referee closed its output")])
-def test_a_crashed_study_is_over_even_without_a_single_call(ready, broken):
+def _state(ready):
+    return sl.SpendLedger(ready.owner["ledger"], mode=sl.MODE_LIVE).state()
+
+
+def _unused(ready, shown):
+    """What must be true, and said, after a start that never reserved a call."""
+    state = _state(ready)
+    assert state.study_session is None and set(state.session_total) == {"smoke-1"}
+    assert "not used up" in shown.err and "approval file is spent" in shown.err.lower(), shown.err
+    assert "The study is over" not in shown.err and "no second one" not in shown.err
+
+
+def _works_with_a_new_approval(ready):
+    code, server, shown = _run(ready, ready.tmp / "again")
+    assert code == 3 and "already been used" in shown.err and server.requests == [], "the old approval file is spent"
+    _renewed(ready)
+    code, server, shown = _run(ready, ready.tmp / "again")
+    assert code == 0 and len(server.requests) == 1, shown.err
+    assert _state(ready).study_session == "again"
+
+
+@pytest.mark.parametrize("broken", [KeyboardInterrupt(), RuntimeError("the sandbox did not start")])
+def test_a_start_that_breaks_before_the_first_call_does_not_use_the_study_up(ready, broken):
     def crash(*args, **kwargs):
         raise broken
 
     real = live_session.run_session
     ready.monkeypatch.setattr(live_session, "run_session", crash)
-    code, _, shown = _run(ready, ready.tmp / "study")
-    assert code == 4 and "The study is over" in shown.err and "needs a new approval" not in shown.err
-    ready.monkeypatch.setattr(live_session, "run_session", real)
-    _renewed(ready)
     code, server, shown = _run(ready, ready.tmp / "study")
-    assert code == 3 and "already been started" in shown.err and server.requests == []
+    assert code == 4 and server.requests == []
+    _unused(ready, shown)
+    assert [s["aborted"] for s in _state(ready).study_starts.values()] == [f"the session broke off: {type(broken).__name__}"]
+    ready.monkeypatch.setattr(live_session, "run_session", real)
+    _works_with_a_new_approval(ready)
+    assert live_session.main(["reconcile", "--ledger", str(ready.owner["ledger"])]) == 0
+    listed = ready.capsys.readouterr().out
+    assert "study start study," in listed and "ended before any model call (the session broke off" in listed
+    assert "study start again," in listed and "this is the one study" in listed
+
+
+def test_a_session_that_ends_without_a_call_and_without_an_error_is_recorded_too(ready):
+    real = live_session.run_session
+    ready.monkeypatch.setattr(live_session, "run_session", lambda *args, **kwargs: {"host_status": "aborted_player_memory_limit"})
+    code, _, shown = _run(ready, ready.tmp / "study")
+    assert code == 4
+    _unused(ready, shown)
+    assert "aborted_player_memory_limit" in next(iter(_state(ready).study_starts.values()))["aborted"]
+    ready.monkeypatch.setattr(live_session, "run_session", real)
+    _works_with_a_new_approval(ready)
+
+
+@pytest.mark.parametrize("which", ["study", "approval"])
+def test_a_marker_that_cannot_be_written_does_not_use_the_study_up(ready, private_home_note, which):
+    """The reviewer's case: PermissionError on a file in the home folder."""
+    name = ".react-live-study.used" if which == "study" else ".react-live-approval-"
+
+    def refuse(real):
+        def call(path, *args, **kwargs):
+            if Path(path).name.startswith(name) and not str(path).endswith(".lock"):
+                raise PermissionError(13, "denied")
+            return real(path, *args, **kwargs)
+        return call
+
+    with ready.monkeypatch.context() as patched:
+        patched.setattr("builtins.open", refuse(open))
+        code, server, shown = _run(ready, ready.tmp / "study")
+    assert code == 3 and server.requests == [] and "study was not started" in shown.err
+    _unused(ready, shown)
+    assert len(_state(ready).study_starts) == 1
+    _works_with_a_new_approval(ready)
+
+
+def test_a_power_cut_before_the_first_call_does_not_use_the_study_up(ready):
+    """Nothing could record a reason. The ledger still proves that no call was reserved, and it lists the start."""
+    session = _open(ready)
+    lt.claim_approval(session, "study")
+    lt.release_study(session)       # as the operating system does when the process is gone
+    _works_with_a_new_approval(ready)
+    assert live_session.main(["reconcile", "--ledger", str(ready.owner["ledger"])]) == 0
+    assert "no reason was recorded" in ready.capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer", [REJECTED, (429, {}, t.api_error("rate_limit_error", "x"))])
+def test_a_rejected_first_call_uses_the_study_up(ready, answer):
+    _run(ready, ready.tmp / "study", script=[answer] * 5)
+    assert _state(ready).study_session == "study"
+    _renewed(ready)
+    code, server, shown = _run(ready, ready.tmp / "study-2")
+    assert code == 3 and "already been started, as study" in shown.err and server.requests == []
+
+
+def test_a_crash_right_after_the_first_reservation_uses_the_study_up(ready, private_home_note):
+    def crash(session, **kwargs):
+        session.ledger.reserve(session="study", call=1, worst_case="0.01", session_cap="0.5", cumulative_cap="1")
+        assert json.loads(private_home_note.with_name(".react-live-study.used").read_text(encoding="utf-8"))["used"] is True
+        raise RuntimeError("the machine stopped here")
+
+    real = live_session.run_session
+    ready.monkeypatch.setattr(live_session, "run_session", crash)
+    code, _, shown = _run(ready, ready.tmp / "study")
+    assert code == 4 and "The study is over" in shown.err and "not used up" not in shown.err
+    ready.monkeypatch.setattr(live_session, "run_session", real)
+    ledger = lt.open_known_ledger(ready.owner["ledger"])
+    ledger.reconcile(next(iter(ledger.state().open_reservations)), charged="0", note="the Console shows nothing")
+    _renewed(ready)
+    code, server, shown = _run(ready, ready.tmp / "study-2")
+    assert code == 3 and "already been started" in shown.err and server.requests == [], "also when the call turns out to have cost nothing"
+
+
+def test_without_the_marker_no_first_call_is_made(ready):
+    """The reservation is written, then the marker fails: the call is not sent, and the study is used, which is what is said."""
+    real = lt._write_durably
+
+    def fail(note, content):
+        if content.get("used") is True:
+            raise lt.LiveGateRefused(f"cannot write {note}: PermissionError")
+        real(note, content)
+
+    ready.monkeypatch.setattr(lt, "_write_durably", fail)
+    code, server, shown = _run(ready, ready.tmp / "study")
+    assert server.requests == [] and _state(ready).study_session == "study" and "not used up" not in shown.err
+    ready.monkeypatch.setattr(lt, "_write_durably", real)
+    _renewed(ready)
+    assert _run(ready, ready.tmp / "study-2")[0] == 3
 
 
 @pytest.mark.parametrize("left", ["ledger", "marker"])
@@ -311,11 +429,114 @@ def test_either_record_alone_refuses_a_second_start(ready, private_home_note, le
     assert code == 3 and "already been started" in shown.err and server.requests == []
 
 
+def test_an_older_ledger_copy_cannot_forget_the_study(ready, private_home_note):
+    before = ready.owner["ledger"].read_bytes()
+    assert _run(ready, ready.tmp / "study")[0] == 0
+    ready.owner["ledger"].write_bytes(before)
+    assert _run(ready, ready.tmp / "study-2")[0] == 3, "the ledger notes refuse the older copy"
+    for note in (private_home_note, ready.owner["credential"].parent / lt.LEDGER_NOTE):     # and the marker does without them
+        data = json.loads(note.read_text(encoding="utf-8"))
+        note.write_text(json.dumps({**data, "tip_sha256": json.loads(before.splitlines()[-1])["sha256"]}), encoding="utf-8")
+    code, server, shown = _run(ready, ready.tmp / "study-2")
+    assert code == 3 and "already been started, as study" in shown.err and server.requests == []
+
+
+@pytest.mark.parametrize("content", ["", "[]", "{}", '{"used": 0, "study_start": "x", "session": "s"}', '{"used": false, "study_start": "x", "session": "s"}'])
+def test_a_marker_that_the_ledger_does_not_explain_refuses(ready, private_home_note, content):
+    private_home_note.with_name(".react-live-study.used").write_text(content, encoding="utf-8")
+    code, server, shown = _run(ready, ready.tmp / "study")
+    assert code == 3 and server.requests == [] and _state(ready).study_starts == {}
+
+
 def test_two_starts_at_once_make_one_study(ready):
     first, second = _open(ready), _open(ready)
     lt.claim_approval(first, "study-a")
-    with pytest.raises(lt.LiveGateRefused, match="already been started, as study-a"):
+    with pytest.raises(lt.LiveGateRefused, match="another start of the study is running"):
         lt.claim_approval(second, "study-b")
+    assert [s["session"] for s in _state(ready).study_starts.values()] == ["study-a"]
+    lt.release_study(first)
+
+
+def test_even_without_the_lock_only_one_start_can_reserve_a_call(ready):
+    first = _open(ready)
+    lt.claim_approval(first, "study-a")
+    lt.release_study(first)
+    _renewed(ready)
+    second = _open(ready)
+    lt.claim_approval(second, "study-b")
+    lt.release_study(second)
+    amounts = {"call": 1, "worst_case": "0.01", "session_cap": "0.5", "cumulative_cap": "1"}
+    second.ledger.reserve(session="study-b", **amounts)
+    with pytest.raises(sl.StudyStarted):
+        first.ledger.reserve(session="study-a", **amounts)
+    assert _state(ready).study_session == "study-b" and not lt.note_study_abort(second, "x")
+
+
+def test_no_smoke_test_after_the_study(ready):
+    now = datetime.now(timezone.utc)
+    smoke = t.authorization(approved_utc=(now + timedelta(seconds=0)).isoformat(), expires_utc=(now + timedelta(days=1)).isoformat(),
+                            pricing_verified_utc=now.isoformat())
+    session = _open(ready)
+    lt.claim_approval(session, "study")
+    session.ledger.reserve(session="study", call=1, worst_case="0.01", session_cap="0.5", cumulative_cap="1")
+    lt.release_study(session)
+    ready.owner["authorization"].write_text(json.dumps({**smoke, "approved_utc": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match="no further smoke test"):
+        t.gate(ready.owner, now=lambda: datetime.now(timezone.utc))
+    with pytest.raises(sl.StudyStarted):
+        session.ledger.claim(datetime.now(timezone.utc), session="smoke-2")
+
+
+# ---------------------------------------------------------------- the pre-registered code
+def test_the_code_must_be_the_pre_registered_one(ready):
+    ready.code["changed"] = {"PROJECT.md", lt.FLAG_FILE, "src/rewardbench/blindplay/contract.py"}
+    with pytest.raises(lt.LiveGateRefused, match="1 other files changed since, first .*contract.py"):
+        _open(ready)
+    ready.code["changed"] = None
+    with pytest.raises(lt.LiveGateRefused, match="git cannot compare"):
+        _open(ready)
+
+
+@pytest.mark.parametrize("before,after", [
+    (None, FLAG_ON), (FLAG_OFF, None), (FLAG_OFF, FLAG_ON + "MORE = 1\n"), (FLAG_ON, FLAG_ON), (FLAG_OFF, FLAG_OFF), (FLAG_OFF * 2, FLAG_ON * 2)])
+def test_only_the_flag_line_may_differ(ready, before, after):
+    ready.code[PREREGISTERED], ready.code[STUDY_COMMIT] = before, after
+    with pytest.raises(lt.LiveGateRefused, match="something else than the flag line"):
+        _open(ready)
+
+
+def test_the_pre_registered_commit_must_be_the_one_in_the_record(ready):
+    for commit in ("f" * 40, "HEAD", "--output=x"):
+        ready.owner["authorization"].write_text(json.dumps({**ready.form, "preregistered_commit": commit}), encoding="utf-8")
+        with pytest.raises(lt.LiveGateRefused, match="does not have this line"):
+            _open(ready)
+
+
+def test_the_comparison_reads_real_commits(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.autocrlf=false", *args], cwd=tmp_path, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(**files):
+        for name, text in files.items():
+            path = tmp_path / {"flag": lt.FLAG_FILE, "project": "PROJECT.md", "other": "other.py"}[name]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "x")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    monkeypatch.setattr(lt, "REPOSITORY", tmp_path)
+    old = commit(flag=FLAG_OFF, project="a", other="1")
+    check = lambda new, base=old: lt._check_code(SimpleNamespace(preregistered_commit=base, git_commit=new))  # noqa: E731
+    check(commit(flag=FLAG_ON, project="b"))
+    with pytest.raises(lt.LiveGateRefused, match="other.py"):
+        check(commit(other="2"))
+    with pytest.raises(lt.LiveGateRefused, match="git cannot compare"):
+        check(old, "0" * 40)
+    real = (t.PACKAGE.parents[2] / lt.FLAG_FILE).read_text(encoding="utf-8")
+    assert real.count(lt.FLAG_LINE.format(False)) + real.count(lt.FLAG_LINE.format(True)) == 1
 
 
 def test_a_failed_key_check_does_not_use_the_study_up(ready):
