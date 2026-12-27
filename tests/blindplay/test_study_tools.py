@@ -141,6 +141,60 @@ def test_another_kind_of_session_is_refused(tmp_path, replayed, change, why):
         sr.build(root)
 
 
+@pytest.mark.parametrize("calls,cap,total", [(31, "0.50", "1.00"), (150, "0.86", "1.00"), (30, "0.51", "1.00"), (30, "0.50", "1.01"), (30, "none", "1.00")])
+def test_one_episode_alone_is_not_a_smoke_test(tmp_path, replayed, calls, cap, total):
+    root = _as_ai(tmp_path / "s", episodes=(1,), planned=1, calls=30, cap="0.50")
+    host = json.loads((root / "host_session.json").read_text(encoding="utf-8"))
+    host["gateway_session"]["config"].update(max_model_calls=calls, session_cap_usd=cap, cumulative_cap_usd=total)
+    (root / "host_session.json").write_text(json.dumps(host), encoding="utf-8")
+    with pytest.raises(sr.ReportRefused, match="nor a smoke test within its limits"):
+        sr.build(root)
+
+
+def test_the_smoke_limits_are_the_live_gates():
+    from rewardbench.blindplay import live_transport as lt
+    assert sr.SMOKE_LIMITS == {"episodes": lt.APPROVED_MAX_EPISODES, "calls": lt.APPROVED_MAX_MODEL_CALLS, "session_cap_usd": lt.APPROVED_SESSION_CAP_USD,
+                               "cumulative_cap_usd": lt.APPROVED_CUMULATIVE_CAP_USD}
+
+
+@pytest.mark.parametrize("outcome", ["landed_sideways", "landed", "LANDED_HARD", "", None, 1])
+def test_an_unknown_outcome_is_refused_not_counted(tmp_path, replayed, outcome):
+    root = _study(tmp_path / "s")
+    _outcomes(root, {4: outcome})
+    with pytest.raises(sr.ReportRefused, match="flight 4 has an outcome that the referee does not know"):
+        sr.build(root)
+
+
+# ---------------------------------------------------------------- nothing local in what may be published
+WINDOWS, MAC, LINUX = r"C:\Users\Jane O'Doe\react-m1\runs\s\referee\x.json", "/Users/jane.doe/react m1/x.json", "/home/jane-doe/x.json"
+
+
+@pytest.mark.parametrize("path", [WINDOWS, WINDOWS.replace("\\", "/"), WINDOWS.replace("\\", "\\\\"), r"\\server\jane-doe\x", r"\\?\C:\Users\Jane Doe\x",
+                                  "file:///C:/Users/Jane%20Doe/x", MAC, LINUX])
+def test_neither_file_holds_a_local_path(tmp_path, monkeypatch, capsys, path):
+    root = _study(tmp_path / "jane-doe" / "s")
+    host = json.loads((root / "host_session.json").read_text(encoding="utf-8"))
+    host["watchdog_fired"] = path       # it is repeated among the reasons
+    (root / "host_session.json").write_text(json.dumps(host), encoding="utf-8")
+    monkeypatch.setattr(results, "_replay_copy", lambda ref: {
+        "reproduced": False, "original": str(ref), "error": f"FileNotFoundError: [Errno 2] No such file or directory: {path!r} and '{path}'"})
+    assert sr.main(["report", str(root), "--out", str(tmp_path / "o")]) == 1
+    capsys.readouterr()
+    for name in ("REPORT.md", "report.json"):
+        text = (tmp_path / "o" / name).read_text(encoding="utf-8")
+        assert sr.LOCAL_PATH in text and "No such file or directory" in text
+        for private in ("jane", "doe", "users", "server", str(tmp_path), json.dumps(str(tmp_path))[1:-1], tmp_path.as_posix()):
+            assert private.lower() not in text.lower(), (name, private)
+    summary = json.loads((tmp_path / "o" / "report.json").read_text(encoding="utf-8"))["summary"]
+    assert summary["header"]["session_dir"] == sr.SESSION
+    assert summary["integrity"]["replay_receipt"]["original"].replace("\\", "/") == f"{sr.SESSION}/referee"
+
+
+@pytest.mark.parametrize("text", ["2 / 10", "10/10", "docs/a.md", "https://platform.claude.com/x/y", "a/b\\c", "ratio 1/2, and/or", "<run-clone>\\runs\\x"])
+def test_ordinary_text_is_left_alone(tmp_path, text):
+    assert sr.without_local_paths({"a": [text, 1, None]}, tmp_path) == {"a": [text, 1, None]}
+
+
 def test_a_scripted_or_unknown_player_is_refused(tmp_path, replayed):
     root = _study(tmp_path / "s")
     (root / "host_session.json").unlink()
@@ -236,6 +290,14 @@ HERE = {"os_build": "Windows-11-test", "python": "3.11.9", "playwright": "1.66.0
         "runtime_image": "f" * 64}
 
 
+def _project(first, second):
+    """The acceptances as the real PROJECT.md words them, the first one twice."""
+    return (f"# Project\n\n> On 2026-11-05 I accept `{pre.PROTOCOL_FILE}` at commit `{first}` as protocol P1 v1 (research settings).\n\n"
+            "> On 2026-12-25, I authorize one M1 smoke test under the protocol. For the flag commit, I accept red CI on these conditions.\n\n"
+            f"> On 2026-12-25, I accept rule 18 (stop when the game itself breaks) in\n> `{pre.PROTOCOL_FILE}` at commit `{second}`. Nothing else changes.\n\n"
+            f"On **2026-11-05**, I accept `{pre.PROTOCOL_FILE}` at commit **`{first}`** as **protocol P1 v1**.\n")
+
+
 @pytest.fixture
 def smoke(tmp_path, monkeypatch):
     """A repository with the smoke test's commit and one later change, a smoke record and its ledger."""
@@ -248,6 +310,15 @@ def smoke(tmp_path, monkeypatch):
 
     git("init", "-q")
     git("config", "core.autocrlf", "false")
+    accepted = []
+    for text in ("the protocol\n", "the protocol\nrule 18\n"):
+        (repo / pre.PROTOCOL_FILE).write_text(text, encoding="utf-8", newline="\n")
+        git("add", ".")
+        git("commit", "-qm", "protocol")
+        accepted.append(git("rev-parse", "HEAD"))
+    monkeypatch.setattr(pre, "PROTOCOL_COMMIT", accepted[0])
+    monkeypatch.setattr(pre, "RULE_18_COMMIT", accepted[1])
+    (repo / "PROJECT.md").write_text(_project(*accepted), encoding="utf-8")
     (repo / "docs" / "a.md").write_text("one\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-qm", "smoke")
@@ -270,7 +341,7 @@ def smoke(tmp_path, monkeypatch):
     ledger.settle(charge, charged="0.02", basis="provider_usage")
     monkeypatch.setattr(pre, "REPOSITORY", repo)
     monkeypatch.setattr(pre, "machine", lambda: dict(HERE))
-    return {"root": root, "ledger": ledger, "repo": repo, "git": git, "commit": commit, "tmp": tmp_path}
+    return {"root": root, "ledger": ledger, "repo": repo, "git": git, "commit": commit, "tmp": tmp_path, "accepted": accepted}
 
 
 def _record(smoke, **kwargs):
@@ -302,6 +373,53 @@ def test_what_only_the_owner_knows_is_left_open_and_the_command_says_so(smoke, c
     assert _files(smoke["repo"]) == before, "it only prints"
 
 
+def _commit(smoke, name, text):
+    (smoke["repo"] / name).write_text(text, encoding="utf-8", newline="\n")
+    smoke["git"]("add", ".")
+    smoke["git"]("commit", "-qm", "change")
+
+
+def _protocol_rows(smoke):
+    return [line for line in _record(smoke).splitlines() if line.startswith("| Protocol")]
+
+
+def test_the_record_names_every_accepted_protocol_text(smoke):
+    first, second = smoke["accepted"]
+    rows = _protocol_rows(smoke)
+    assert rows[0] == f"| Protocol text, accepted 2026-11-05 | `{first}` |" and len(rows) == 2
+    assert rows[1].startswith(f"| Protocol change, accepted 2026-12-25 | `{second}`:") and "rule 18" in rows[1]
+    correction = "On 2027-01-02, I accept this correction to protocol section 6 (Money) for P1 v1: an upper bound | instead of the estimate."
+    _commit(smoke, "PROJECT.md", _project(first, second) + f"\n> {correction}\n")
+    rows = _protocol_rows(smoke)
+    assert len(rows) == 3 and "accepted 2027-01-02" in rows[2] and correction.replace("|", "\\|") in rows[2] and pre.TODO not in "".join(rows)
+
+
+@pytest.mark.parametrize("change,why", [
+    (lambda text, a, b: text.replace("I accept rule 18", "I like rule 18"), "no clear acceptance of rule 18"),
+    (lambda text, a, b: text.replace(a, b), "no clear acceptance of the protocol text"),
+    (lambda text, a, b: "", "no clear acceptance of the protocol text"),
+    (lambda text, a, b: text + "\n> On YYYY-MM-DD, I accept these additions to protocol section 10.\n", "say whether this"),
+    (lambda text, a, b: text + "\n> On 2999-01-01, I accept these additions to protocol section 10.\n", "say whether this"),
+    (lambda text, a, b: text + "\n> On 2027-01-02, I do not accept these additions to protocol section 10.\n", "say whether this"),
+    (lambda text, a, b: text + "\nOn 2027-01-02, I withdraw rule 18 of the protocol.\n", "say whether this"),
+    (lambda text, a, b: text + f"\n> On 2027-01-02, I accept the protocol at commit `{'e' * 40}`.\n", "say whether this")])
+def test_an_unclear_acceptance_is_left_to_the_owner(smoke, change, why):
+    _commit(smoke, "PROJECT.md", change(_project(*smoke["accepted"]), *smoke["accepted"]))
+    assert [r for r in _protocol_rows(smoke) if pre.TODO in r and why in r]
+
+
+def test_a_protocol_file_that_nobody_accepted_is_left_to_the_owner(smoke):
+    _commit(smoke, pre.PROTOCOL_FILE, "another text\n")
+    assert [r for r in _protocol_rows(smoke) if pre.TODO in r and "differs from every accepted commit" in r]
+
+
+def test_the_real_project_file_records_both_acceptances():
+    """The two commits and the wording in this repository. CI has only the newest commit, so the files at those commits are not compared here."""
+    text = (sr.BASELINES.parents[1] / "PROJECT.md").read_text(encoding="utf-8")
+    assert f"I accept rule 18 (stop calling the AI when the game itself breaks) in `{pre.PROTOCOL_FILE}` at commit `{pre.RULE_18_COMMIT}`" in text
+    assert f"On 2026-11-05 I accept `{pre.PROTOCOL_FILE}` at commit `{pre.PROTOCOL_COMMIT}`" in text
+
+
 def _dirty(s):
     (s["repo"] / "code.py").write_text("x = 2\n", encoding="utf-8")
 
@@ -322,6 +440,8 @@ def _edit_host(change):
 @pytest.mark.parametrize("change,why", [
     (_dirty, "uncommitted"), (_open_charge, "reconcile"), (lambda s: s["ledger"].path.unlink(), "no ledger"),
     (_edit_host(lambda g: g["contract"].update(tools_sha256="0" * 64)), "tools differ"),
+    (_edit_host(lambda g: g["config"].update(max_model_calls=31)), "not a smoke test within its limits"),
+    (_edit_host(lambda g: g["config"].update(session_cap_usd="0.51")), "not a smoke test within its limits"),
     (_edit_host(lambda g: g["config"].update(new_setting=1)), "cannot use"),
     (_edit_host(lambda g: g["config"].pop("max_output_tokens")), "changed these settings.*max_output_tokens"),
     (_edit_host(lambda g: g.update(session_id="other")), "does not hold"),

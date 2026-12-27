@@ -21,7 +21,9 @@ This approves nothing. Each owner step needs the owner's own decision at that mo
    `docs/LIVE_TRANSPORT_PREPARATION.md` ("The one study session").
 7. **Have the flag commit made and reviewed** on its own branch, never merged, as for M1. It needs its own dated decision about the red CI, because the M1 one covers M1 only.
 8. **Create a new key**, store it, fill in the study authorization (`live_session template --study ...`) and start the one session at the terminal (M5).
-   It can be started once. A crash, a power cut or Ctrl+C after the start ends the study for good, so keep the PC awake and connected.
+   Copy the commit from the record's line "Code of the study" into `preregistered_commit`. The first model call, once reserved in the ledger, uses the
+   study up for good, also if it fails, so keep the PC awake and connected. A start that breaks before that does not. It spends the approval file: write a
+   new one, and report that start too (`live_session reconcile --ledger LEDGER` lists all starts).
 9. **Afterwards:** delete the key, check the Console total, correct the ledger if needed, and make the off-machine copy (`docs/EVIDENCE_BACKUP_PROCEDURE.md`).
 10. **Read the report and the limitations** and accept them (M7). Decide what happens to the open pull requests (M9).
 11. **Tag and publish** `v1.0.0` (M10). No agent does this.

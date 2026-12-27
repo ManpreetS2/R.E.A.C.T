@@ -5,7 +5,7 @@
 
 Protocol sections 2, 9, 12 and 13. ``report`` first plays the referee's record again in a fresh browser, on a copy, and compares every
 screenshot. Flights that are missing are listed as missing: nothing is filled in, extrapolated or added up across runs. A session with
-a mock model is marked as a mock everywhere. The evidence is only read; ``--out`` writes a new folder and ``--video`` also makes the
+a mock model is marked as a mock everywhere. Folders of this computer are replaced by placeholders. The evidence is only read; ``--out`` writes a new folder and ``--video`` also makes the
 film, only from the replayed record. The exit code is 0 only if every flight was recorded and every check passed.
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ from rewardbench.blindplay import footage, results
 BASELINES = Path(__file__).resolve().parents[3] / "baseline-results" / "2026-12-18-ba902d95"
 MATCHED, DIAGNOSTIC = "matched-1000", "diagnostic-20000"
 STUDY = {"episodes": 10, "calls": 150}
+SMOKE_LIMITS = {"episodes": 1, "calls": 30, "session_cap_usd": Decimal("0.50"), "cumulative_cap_usd": Decimal("1.00")}      # PROJECT.md, M1: at most this
+SESSION, LOCAL_PATH = "<session>", "<local path>"      # placeholders, like <run-clone> in the published baselines
 SETUP = {"model_id": "claude-haiku-5-5", "effort": "low", "thinking": "disabled"}
 DESIGN = "Feasibility case study of one configuration on one fixed start."
 THINKING = ("Results describe claude-haiku-5-5 at low effort with thinking disabled under this harness, not the model's full capability.")
@@ -32,12 +35,33 @@ SMOKE = "Technical smoke test; not a study session; not pre-registered; excluded
 MOCK = f"{results.MOCK_LABEL}. This is a rehearsal of the tools. It says nothing about any AI."
 OUTCOMES = {"landed_perfect": "landed (perfect)", "landed_hard": "landed (hard)", "crashed": "crashed",
             "crashed_out_of_fuel_game_over": "out of fuel", results.TIMEOUT_OUTCOME: "timeout"}
+LANDINGS = ("landed_perfect", "landed_hard")
 FORBIDDEN = {"learns": r"\blearn(s|ed|t|ing)?\b", "improves because of": r"\bimprov\w*\s+(because|due|thanks|through|from)\b",
              "can play": r"\b(can|could|able to|knows how to)\s+play\b", "is better": r"\b(better|worse|smarter)\b"}
 
 
+# Where an absolute path starts: a Windows drive, a network share, a file address or a POSIX path. A name in it may hold spaces and quotes, so
+# the rest of the line goes with it.
+_PATH = re.compile(r"""(?<![A-Za-z])[A-Za-z]:[\\/].*|(?<![\w.>\\])\\{2,}[^\s\\].*|\bfile:/.*|(?<![\w.>/\\])/(?=[^\s/]).*""", re.IGNORECASE)
+
+
 class ReportRefused(RuntimeError):
     """No report can honestly be made from these files."""
+
+
+def without_local_paths(value: Any, session: Path) -> Any:
+    """The same data without the folders of this computer, which can hold a person's name. A report is made to be published."""
+    if isinstance(value, dict):
+        return {k: without_local_paths(v, session) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [without_local_paths(v, session) for v in value]
+    if not isinstance(value, str):
+        return value
+    known = {form for path in (Path(session), Path(session).absolute(), Path(session).resolve()) if path.is_absolute()
+             for form in (str(path), path.as_posix(), str(path).replace("\\", "\\\\"))}
+    for form in sorted(known, key=len, reverse=True):
+        value = re.sub(re.escape(form) + r"(?![\w.-])", SESSION, value)
+    return _PATH.sub(LOCAL_PATH, value)
 
 
 def forbidden_wording(text: str) -> list[str]:
@@ -64,8 +88,9 @@ def flights(summary: dict[str, Any]) -> list[dict[str, Any]]:
     for n in range(1, planned + 1):
         if n in recorded:
             r = recorded[n]
-            rows.append({"episode": n, "finished": True, "landed": str(r["outcome"]).startswith("landed"),
-                         "result": OUTCOMES.get(r["outcome"], str(r["outcome"])), "frames": r["frames"]})
+            if not isinstance(r["outcome"], str) or r["outcome"] not in OUTCOMES:
+                raise ReportRefused(f"flight {n} has an outcome that the referee does not know: {str(r['outcome'])[:80]!r}")
+            rows.append({"episode": n, "finished": True, "landed": r["outcome"] in LANDINGS, "result": OUTCOMES[r["outcome"]], "frames": r["frames"]})
             continue
         why = "MISSING: it ended, but its receipt is lost" if n in lost else \
             "MISSING: the game itself broke" if broken.get("episode") == n else \
@@ -149,6 +174,16 @@ def activity(session: Path) -> dict[str, Any]:
     return out
 
 
+def is_smoke_test(planned: Any, config: dict[str, Any]) -> bool:
+    """Whether these are limits of the approved smoke test. One episode alone does not make a session one."""
+    try:
+        caps = {name: Decimal(config[name]) for name in ("session_cap_usd", "cumulative_cap_usd")}
+        return planned == SMOKE_LIMITS["episodes"] and type(config["max_model_calls"]) is int and 1 <= config["max_model_calls"] <= SMOKE_LIMITS["calls"] \
+            and all(0 < amount <= SMOKE_LIMITS[name] for name, amount in caps.items())
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return False
+
+
 def _kind(summary: dict[str, Any], host: dict[str, Any] | None) -> str:
     """``mock``, ``smoke`` or ``study``. Anything else is refused: only the study may stand beside the baselines."""
     if summary["header"]["mock_model"] is True:
@@ -163,9 +198,10 @@ def _kind(summary: dict[str, Any], host: dict[str, Any] | None) -> str:
     limits = (summary["completeness"]["planned_episodes"], config["max_model_calls"])
     if limits == (STUDY["episodes"], STUDY["calls"]):
         return "study"
-    if limits[0] == 1:
+    if is_smoke_test(limits[0], config):
         return "smoke"
-    raise ReportRefused(f"neither the study nor a smoke test: {limits[0]} episodes, {limits[1]} calls")
+    raise ReportRefused(f"neither the study nor a smoke test within its limits: {limits[0]} episodes, {limits[1]} calls, session cap "
+                        f"${config.get('session_cap_usd')}, cumulative cap ${config.get('cumulative_cap_usd')}")
 
 
 # ---------------------------------------------------------------- the report
@@ -179,7 +215,7 @@ def _run_row(name: str, c: dict[str, Any]) -> list[Any]:
 
 def build(session: Path, *, baselines: Path = BASELINES, run_replay: bool = True) -> dict[str, Any]:
     session = Path(session)
-    summary = results.summarize(session, run_replay=run_replay)
+    summary = without_local_paths(results.summarize(session, run_replay=run_replay), session)
     host = results._read_json(session / "host_session.json")
     kind = _kind(summary, host)
     runs = load_baselines(baselines) if kind != "smoke" else {}
@@ -205,7 +241,7 @@ def build(session: Path, *, baselines: Path = BASELINES, run_replay: bool = True
                 *_table(head, [_run_row(f"**{name}**", own), *(_run_row(n, count(s)) for n, s in runs[MATCHED].items())]),
                 f"For information only (`{DIAGNOSTIC}`: 20,000 requests, not a fair comparison, and the same play as above, not new samples):", "",
                 *_table(head, [_run_row(n, count(s)) for n, s in runs[DIAGNOSTIC].items()])]
-    seen = activity(session)
+    seen = without_local_paths(activity(session), session)
     out += ["## Cost and activity", "",
             f"* Cost: ${cost.get('charged_usd', results.UNAVAILABLE)} " + ("(made-up mock prices; no money was spent)." if kind == "mock" else
             "by the session's own records. An estimate until it is reconciled with the provider Console."),

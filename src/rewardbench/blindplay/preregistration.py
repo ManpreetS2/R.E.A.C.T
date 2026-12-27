@@ -26,6 +26,8 @@ from rewardbench.blindplay import baselines, contract, isolation, model_gateway,
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROTOCOL_COMMIT = "c6506406d5686d1cabf090d4f353a038eb19d504"
+RULE_18_COMMIT = "996ac672aa0b329230f98a8eeb0725e7251261e0"
+PROTOCOL_FILE = "docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md"
 BASELINE_COMMIT = "ba902d95041d4b6fc0021fda12da030b14977e80"
 MAY_DIFFER = ("max_episodes", "max_model_calls", "session_cap_usd")     # protocol section 8
 TODO = "OWNER: "
@@ -72,8 +74,8 @@ def smoke_record(folder: Path, *, rehearsal: bool) -> dict[str, Any]:
     git = results._get(results._read_json(folder / "referee" / "session.json"), "software", "git")
     if not isinstance(git, dict) or not re.fullmatch(r"[0-9a-f]{40}", str(git.get("commit"))) or git.get("dirty") is not False:
         raise RecordRefused("the smoke test does not record a clean commit")
-    if summary["completeness"]["planned_episodes"] != 1 and not rehearsal:
-        raise RecordRefused("this is not a smoke test: more than one episode was planned")
+    if not study_report.is_smoke_test(summary["completeness"]["planned_episodes"], gateway["config"]) and not rehearsal:
+        raise RecordRefused("this is not a smoke test within its limits (1 episode, at most 30 calls, $0.50 and $1.00)")
     return {"session": gateway["session_id"], "commit": git["commit"], "config": gateway["config"], "config_sha256": gateway["config_sha256"],
             "tools_sha256": gateway["contract"]["tools_sha256"], "stop_reason": gateway["stop_reason"], "charged_usd": gateway["charged_usd"],
             "ledger_mode": gateway["ledger_mode"], "finished": summary["completeness"]["finished_episodes"],
@@ -111,6 +113,57 @@ def remaining(ledger_path: Path, smoke: dict[str, Any]) -> tuple[str, str]:
     if left <= 0:
         raise RecordRefused("nothing is left of the cumulative cap")
     return f"{left:f}", f"{state.committed:f}"
+
+
+# ---------------------------------------------------------------- the accepted protocol
+def _blob(commit: str) -> str | None:
+    try:
+        return _git("rev-parse", "--verify", "--quiet", f"{commit}:{PROTOCOL_FILE}")
+    except RecordRefused:
+        return None
+
+
+def accepted_protocol(head: str, today: date) -> list[tuple[str, str]]:
+    """Every acceptance of protocol text that the committed ``PROJECT.md`` records, oldest first. Whatever is not clear becomes a line for
+    the owner, never a guess: a missing acceptance, an unreadable one, or a protocol file that no acceptance names."""
+    try:
+        project = _git("show", f"{head}:PROJECT.md")
+    except RecordRefused:
+        return [("Protocol text", TODO + "PROJECT.md is not in this commit, so the accepted protocol is not known")]
+    lines = [re.sub(r"^ {0,3}> ?", "", line).strip() for line in project.splitlines()]
+    found: dict[tuple[str, str], str] = {}
+    unclear: list[str] = []
+    for paragraph in re.split(r"\n{2,}", "\n".join(lines)):
+        text = " ".join(paragraph.split())
+        plain = text.replace("**", "")
+        about = PROTOCOL_FILE in plain or re.search(r"\bprotocol\b", plain, re.IGNORECASE)
+        said = re.findall(r"\bI (?:\w+ ){0,3}?(accept|withdraw|reject|revoke|cancel)\b(?=(.{0,200}))", plain)
+        if not about or not any(verb != "accept" or re.search(r"\b(protocol|rule [0-9]+)\b", what, re.IGNORECASE) for verb, what in said):
+            continue
+        start = re.match(r"On (\d{4}-\d{2}-\d{2}),? I accept ", plain)
+        commits = set(re.findall(r"\b[0-9a-f]{40}\b", plain))
+        try:
+            day = date.fromisoformat(start[1]) if start else None
+        except ValueError:
+            day = None
+        if day is None or day > today or len(commits) > 1 or any(_blob(c) is None for c in commits):
+            unclear.append(plain)
+            continue
+        found.setdefault((day.isoformat(), next(iter(commits), plain)), plain)
+    rows = []
+    for (day, key), text in sorted(found.items()):
+        quoted = '"' + text.replace("|", "\\|") + '"'
+        rows.append((f"Protocol text, accepted {day}", f"`{key}`") if key == PROTOCOL_COMMIT else
+                    (f"Protocol change, accepted {day}", f"`{key}`: {quoted}" if key != text else quoted))
+    commits_found = [key for _, key in sorted(found) if re.fullmatch(r"[0-9a-f]{40}", key)]
+    for commit, what in ((PROTOCOL_COMMIT, "the protocol text"), (RULE_18_COMMIT, "rule 18")):
+        if commit not in commits_found:
+            rows.append(("Protocol text", TODO + f"PROJECT.md has no clear acceptance of {what} at `{commit}`"))
+    rows += [("Protocol text", TODO + "say whether this in PROJECT.md accepts or changes protocol text: \"" + text[:200].replace("|", "\\|") + "\"")
+             for text in unclear]
+    if commits_found and _blob(head) not in [_blob(c) for c in commits_found]:
+        rows.append(("Protocol text", TODO + f"`{PROTOCOL_FILE}` differs from every accepted commit, so say which text applies"))
+    return rows
 
 
 # ---------------------------------------------------------------- what changed since the smoke test
@@ -186,7 +239,7 @@ def record(*, smoke_session: Path, ledger: Path, prices_checked: str, reasons: P
              *([f"**{REHEARSAL}**", ""] if rehearsal else []),
              "Recorded before the study session. No edits after this. The commit that adds this record and the reviewed commit that opens the live flag",
              "change nothing else. The smoke test is excluded from the study.", "", "| Field | Value |", "| --- | --- |",
-             row("Protocol text, accepted 2026-11-05", f"`{PROTOCOL_COMMIT}`"),
+             *(row(name, value) for name, value in accepted_protocol(head, today)),
              row("Code of the study (git commit)", f"`{head}`"),
              row("Configuration hash (`config_sha256`)", f"`{config.sha256()}`"),
              row("Tool-schema hash (`tools_sha256`)", f"`{tools}`"),

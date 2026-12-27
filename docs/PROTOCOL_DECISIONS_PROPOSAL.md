@@ -32,8 +32,19 @@ The tools do the cautious thing today. Each needs a yes or another answer.
 | 1 | A flight ended according to the referee's log, but its receipt is lost | Listed as missing. Not counted, not even if the log says it landed. The report says NOT VERIFIED |
 | 2 | The replay does not reproduce the session | The report says NOT VERIFIED at the top, still lists every flight, and no film is made. Whether such outcomes may be published is open |
 | 3 | A flight is missing before the first landing | "First landing: episode N", with the note that an earlier one is not excluded |
-| 4 | The study is started but breaks before the first call | It counts as the one study session and is reported with no finished flight |
+| 4 | The study is started but breaks before the first call | It is not the study session, because no answer of the model can exist. It is recorded in the ledger, must be reported, and needs a new approval file. See the wording below |
 | 5 | The browser differs from the baselines' (they used Chromium 156; `main` pins Playwright 1.66.0 with Chromium 160) | The pre-registration stays unfinished until the owner decides; the report states the difference |
+
+For case 4, proposed wording for protocol section 10:
+
+> On YYYY-MM-DD, I accept this addition to protocol section 10 for P1 v1. Rule 20: the study is used up when the ledger durably reserves its first model
+> call, before that call is sent. From then on there is no second study and no further smoke test, whatever happens, also if that call is rejected (401 or
+> 429). A start that ends before any reservation, for example because the sandbox or the game does not start, does not use the study up. It may be started
+> again only if the hash-checked ledger proves that no study session has a reservation, and only with a new approval file. Every such start is recorded in
+> the ledger and reported with the study.
+
+The study decision proposed in `docs/LIVE_TRANSPORT_PREPARATION.md` says the same in short. The code checks that exact wording, so both are needed only if the
+owner wants the rule in the protocol's words as well.
 
 For case 5 the choices are those of `docs/PREREGISTRATION_DRAFT.md` section 3: go back to the baselines' browser, record the baselines again, or keep the browser and disclose
 the difference. **Recommended: keep and disclose**, because M1 ran at a commit that pins 1.66.0, so the study then uses the browser that M1 tested. Its weak point: nobody
