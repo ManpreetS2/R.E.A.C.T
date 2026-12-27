@@ -1,7 +1,7 @@
 """The only code that could reach a real model, and the gate in front of it. **THE GATE IS CLOSED.**
 
-TRUSTED HOST SIDE; never in the runtime image, never imported by ``host`` or ``model_gateway``. No real request has ever been
-made with this code. Everything about it is tested against a local mock HTTP server.
+TRUSTED HOST SIDE; never in the runtime image, never imported by ``host`` or ``model_gateway``. It has made one real
+session, the M1 smoke test of 2026-12-26 (docs/M1_SMOKE_TEST_RESULT.md). Its tests use a local mock HTTP server only.
 
 Opening the gate takes all of the following, checked in this order, and each failure refuses without side effects:
 
