@@ -86,7 +86,7 @@ From the documents, not new analysis.
 - **M4, pre-registration: not done** (`docs/COMPLETION_MILESTONES.json`, M4 "Not started"; protocol section 14, "Not done, and not authorized by anything so far").
 - **M5, the formal 10-episode blind study: not run** and not authorised; cumulative cap $1.00, of which the ledger counts $0.1424772 (`docs/COMPLETION_MILESTONES.json`, M5).
 - **M6, replay verification of study episodes, and M8, footage from the study: blocked by M5** (same file).
-- **No AI study result exists.** `PROJECT.md` section 0.2 ("Blind screenshot-and-keyboard original-game player") still says "no AI player has run", which was written before M1.
+- **No AI study result exists.** Only the M1 technical test flight has run, and it is not a study result (`PROJECT.md` section 0.2, "Blind screenshot-and-keyboard original-game player").
 - **Final M7 text:** chronological study results with hashes and the final limitations section can only be written after M5 and M6 (`docs/COMPLETION_MILESTONES.json`, M7 criterion), and needs owner review.
 - **No release.** No v1 tag or release until study results exist (owner, issue #65, 2026-12-21).
 
