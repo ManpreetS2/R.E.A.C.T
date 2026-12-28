@@ -959,3 +959,89 @@ Decision: small optional references when the genuine visual-play pilot is proven
   - `matched-1000_06_seeded-random_seed3`: complete; episodes finished/planned 10/10; requests used 232; outcomes {"crashed":10}; integrity OK; header matches plan.
   - `matched-1000_07_seeded-random_seed4`: complete; episodes finished/planned 10/10; requests used 260; outcomes {"crashed":10}; integrity OK; header matches plan.
 - Summary, inventory and file hashes: `baseline-results/2026-12-18-ba902d95/`. Published summary copies replace the owner's local clone path with `<run-clone>` (Git also stores them with LF line endings); the README in that folder gives the exact transform and the SHA-256 lists of both the unscrubbed originals and the published copies. No raw evidence was changed.
+
+## Pre-registration of the study, blind-play protocol P1 v1 (2026-12-27)
+
+Recorded before the study session. No edits after this. The commit that adds this record and the reviewed commit that opens the live flag
+change nothing else. The smoke test is excluded from the study.
+
+| Field | Value |
+| --- | --- |
+| Protocol text, accepted 2026-11-05 | `c6506406d5686d1cabf090d4f353a038eb19d504` |
+| Protocol change, accepted 2026-12-25 | `996ac672aa0b329230f98a8eeb0725e7251261e0`: "On 2026-12-25, I accept rule 18 (stop calling the AI when the game itself breaks) in `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` at commit `996ac672aa0b329230f98a8eeb0725e7251261e0`. Nothing else changes; this authorizes no run or spending." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept these additions to protocol section 10 for P1 v1. Rule 9: if another model answers, the whole reservation stays booked, or the reported cost if that is higher. Rule 19: the session ends, with stop reason `charge_above_reservation`, when the provider reports more input tokens or a higher cost than was reserved. If a reply says that it ran in the US only, which costs more than the list price, the whole reservation stays booked, or the reported cost if that is higher, and the session goes on unless rule 19 applies." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept this addition to protocol section 10 for P1 v1. Rule 20: the study is used up when the ledger durably reserves its first model call, before that call is sent. From then on there is no second study and no further smoke test, whatever happens, also if that call is rejected (401 or 429). A start that ends before any reservation, for example because the sandbox or the game does not start, does not use the study up. It may be started again only if the hash-checked ledger proves that no study session has a reservation, and only with a new approval file. Every such start is recorded in the ledger and reported with the study: a person copies it from `reconcile --ledger` into the report, because the report tool does not add it." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept this addition to protocol section 13 for P1 v1, for a flight missing before the first landing: the report names the first recorded landing by its episode number, lists the missing flights before it, and says that an earlier landing is not excluded." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept this addition to protocol section 13 for P1 v1, for a flight whose receipt is lost: if the referee's log says that a flight ended but the flight's receipt is missing, the flight counts as missing. It is never counted as finished or as a landing, even if the log says that it landed. The report says so and is marked NOT VERIFIED." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept this addition to protocol section 13 for P1 v1, for a replay that does not match: if the replay does not reproduce the recorded session, its outcomes may be published only in a report marked NOT VERIFIED at the top, which lists every flight and says that the replay did not match. No such outcome is presented as confirmed, and no film is made from that session." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept this addition to protocol section 9 for P1 v1, for the browser: the study runs in Chromium 160.0.8195.19 (Playwright 1.66.0), the version the M1 smoke test's code uses, although the baselines were recorded in Chromium 156.0.8078.4 (Playwright 1.64.1). The baselines are not recorded again. The pre-registration and every report that shows the study beside the baselines name both versions and state this difference as a limitation. Before the start, a person compares the browser version that `run` prints with the one in the pre-registration, because the gate does not refuse another one." |
+| Protocol change, accepted 2026-12-27 | "On 2026-12-27, I accept this correction to protocol section 6 (Money) for P1 v1: with real money, each call reserves an upper bound instead of the estimate. It is one input token per byte sent, not counting the pictures' own bytes, 1,600 per screenshot and 1,024 for the provider's additions, all at twice the input price, plus 2,048 output tokens. The higher price for long prompts applies when this bound passes 100,000 tokens. The estimate of about 2 characters per token still decides the 90,000-token limit. The caps stay the same. This can stop a session earlier, never later." |
+| Code of the study (git commit) | `3c34c4f860babd619e36272534af5fef9c8bec82` |
+| Configuration hash (`config_sha256`) | `d374545359cd1f8900c1e4f20ce24fe6fb1ff66202ecae1e001ceba767a4048c` |
+| Tool-schema hash (`tools_sha256`) | `5b8cc302404ebc02a11ea01c80aa64ad774f503911c4e08c256223dcafe8c960` |
+| Runtime-image digest | `39f5ec1fea6295647ef8a11d8635a86858a591dd6490eb0dbdf615a3058f1e13` |
+| Platform (OS build) | Windows-10-10.0.26300-SP0 |
+| Chromium build | 160.0.8195.19, Playwright 1.66.0 |
+| Container SID | `S-1-15-2-354410983-1094321967-825110832-1451352788-3691005144-2150577963-3418246662` |
+| Model, effort, thinking | `claude-haiku-5-5`, `low`, `disabled` |
+| Keyset | `keyset.v2` |
+| Transport | Python standard library `http.client`, Python 3.11.9 |
+| Sessions | 1 session, 10 episodes, at most 150 model calls, 8000 frames per episode, 1000 game requests, 2 hours |
+| Caps | session $0.857522800 (what is left), cumulative $1.00, of which $0.142477200 is already counted |
+| Prices checked | 2026-12-27: $0.100000000 in, $0.500000000 out per million tokens |
+| Smoke test | session `smoke-1`, configuration `431153037d2dc0a09ec51c7051eb97f20a6c0afd8f2b195e9a0ce342067fe8e4`, commit `b866c66d94e572ab46e681154e08094dcd9e6fff`, stop reason `model_call_limit`, 51 tool calls executed, $0.036458200 by its own records |
+| Baseline plan (`plan_sha256`) | `bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`, run at commit `ba902d95041d4b6fc0021fda12da030b14977e80` |
+| Baseline run locations | published: `2026-12-18-ba902d95` in `baseline-results/`; raw runs: the owner's private storage |
+
+Only these settings differ from the smoke test: `max_episodes`: 1 to 10, `max_model_calls`: 30 to 150, `session_cap_usd`: 0.50 to 0.857522800.
+
+**The browser differs from the baselines'** (156.0.8078.4): Keep the newer browser and disclose it, as the owner decided on 2026-12-27 in PROJECT.md.
+
+Baseline files (sha256):
+
+```text
+59c48311a5d89cfaf1864359f8b56fff26841f53262f0d314e66ea089a3c4ad9  baseline_plan.json
+e6377c19e3e80c69a4df7f1f44719ba6d03015272e972ab366ae6717a13cc84f  baseline_run_log.json
+8232e5c2030ab973e5ea3e00257461b7764ce500e92121a556315015600fa3f0  summaries/diagnostic-20000_01_idle.json
+6356a0be743d14846bee6b192062bce7753d2cd24588fb143bb8b361c11672ab  summaries/diagnostic-20000_02_key-sweep.json
+f8ccc6de10cbf22a34fe849f1e3477667fd51cb2d77127e9dc07d230228e96ed  summaries/diagnostic-20000_03_seeded-random_seed0.json
+f33c1eaebcc0c6c7f36169c867bd09fa0eedaa6fd06fb2b79fe2e4484baa269a  summaries/diagnostic-20000_04_seeded-random_seed1.json
+a421722d7bedb4e815d0a9b0fef7674d6b5c341e8996d8d3c86107a1e405f3b7  summaries/diagnostic-20000_05_seeded-random_seed2.json
+d29a59e0f276287e23f24d5b38693271c52bf43a46f92c09d361c6c9c66b1f6c  summaries/diagnostic-20000_06_seeded-random_seed3.json
+1a813b47aabdc5b6ec040e648898a1f4affa987db2dfb25dbbcef83bfae2a4c6  summaries/diagnostic-20000_07_seeded-random_seed4.json
+a286b9ff8d02db038f6353f9aca4391dfcd515f84175c84f89d7fb7ec48e7769  summaries/matched-1000_01_idle.json
+3d4191a8791e1de844daefd6ceef6d329ee66c8873bce02c411e392b6e6a9bf1  summaries/matched-1000_02_key-sweep.json
+a911b0bd91c5e810dc65e987b9214b3ecb9e892f4b2895c0efc9d5bae876f6f0  summaries/matched-1000_03_seeded-random_seed0.json
+c548f7e5be1fee9f238d5af71106c90a32e25bc27c6fa6e6490fabfb168a6e7c  summaries/matched-1000_04_seeded-random_seed1.json
+92d956ae5404ff808994a562521b6a9d99f9a53e6a36dddac9acc2a49e6c2538  summaries/matched-1000_05_seeded-random_seed2.json
+358bc619bd10cb2195383f576dac9d4023b487ddd729ff1c92ad5e0e5c7c3de5  summaries/matched-1000_06_seeded-random_seed3.json
+ae341cb381d1edfcea6e74b3857f317e933f6e40e10a95046096b3fdf95efb2b  summaries/matched-1000_07_seeded-random_seed4.json
+```
+
+Changes since the smoke test's commit, one reason each (23 files):
+
+* `PROJECT.md` (M): Records the M1 result and the owner's nine study rules of 2026-12-27.
+* `README.md` (M): Says that one AI technical test flight has run.
+* `docs/COMPLETION_MILESTONES.json` (M): Marks M1 as complete, as the owner decided.
+* `docs/EXPLAINED.md` (M): Says that one AI technical test flight has run.
+* `docs/LIVE_TRANSPORT_PREPARATION.md` (M): Adds the study's launch steps and corrects the description of the cost reservation.
+* `docs/M1_SMOKE_TEST_RESULT.md` (A): New page with the M1 result.
+* `docs/PREREGISTRATION_DRAFT.md` (M): Updated for the study tools.
+* `docs/PROJECT_HANDOFF.md` (M): Updated project status after M1.
+* `docs/PROTOCOL_DECISIONS_PROPOSAL.md` (A): New page with the study rules proposed to the owner.
+* `docs/RESULTS_AND_LIMITATIONS.md` (M): Updated status and limitations after M1.
+* `docs/V1_RELEASE_CHECKLIST.md` (A): New checklist for the study and the release.
+* `pyproject.toml` (M): Newer minimum versions of pytest, scipy, matplotlib and imageio; Playwright is unchanged.
+* `src/rewardbench/blindplay/footage.py` (M): Keeps the approver's name and local paths out of the film.
+* `src/rewardbench/blindplay/live_session.py` (M): Adds the separate study mode and prints this computer's details before the start.
+* `src/rewardbench/blindplay/live_transport.py` (M): Adds the study's safety gate, including the check that PROJECT.md did not change after the record.
+* `src/rewardbench/blindplay/model_gateway.py` (M): Paid calls are switched off again on main; nothing else changed.
+* `src/rewardbench/blindplay/preregistration.py` (A): New tool that prints this record.
+* `src/rewardbench/blindplay/results.py` (M): Small support change for the study report.
+* `src/rewardbench/blindplay/spend_ledger.py` (M): Records study starts so that the study can be used only once.
+* `src/rewardbench/blindplay/study_report.py` (A): New tool that writes the study report.
+* `tests/blindplay/test_footage.py` (M): Tests for the film changes.
+* `tests/blindplay/test_live_study_gate.py` (A): New tests for the study gate.
+* `tests/blindplay/test_study_tools.py` (A): New tests for the study tools.
+
+> On 2026-12-27, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at most 150 model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, including my check of its cost in the Console, and the pre-registration record of section 14 is in this file. The study is used up when its first model call is reserved in the ledger. If it ends early after that, it is reported as it is, and it is not repeated or resumed. A start that breaks before that has seen no answer of the model. It is reported too, and may be started again with a new approval file.
