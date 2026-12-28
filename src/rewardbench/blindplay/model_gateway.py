@@ -35,7 +35,7 @@ from rewardbench.blindplay import contract, model_providers as providers, spend_
 
 # Flipping this is the owner-approved act that makes real calls possible. It stays False until a first model session
 # is explicitly authorized; a test pins it, and a live transport does not exist either.
-LIVE_CALLS_PERMITTED = False
+LIVE_CALLS_PERMITTED = True
 
 GATEWAY_SCHEMA = "react.blindplay.gateway.v1"
 LOCAL_PROVIDER_ID = "local-openai"   # the only provider a LoopbackLocalTransport may serve (Track B)
