@@ -62,7 +62,7 @@ verification proves the recorded actions reproduce the recorded outcome, not tha
 produced them — and `fuel_penalty`/`terminal_reward` are not recomputed.
 
 Browser evidence (26 checks incl. controls, mismatches, file picker, drag/drop, `index.html`) is produced by
-`python examples/browser_replay_check.py --out docs/assets/replay-evidence` (needs `pip install playwright`
+`python examples/browser_replay_check.py --out docs/assets/replay-evidence` (needs `pip install -e ".[blindplay]"`
 and `playwright install chromium`); screenshots and `browser_check_results.json` are in that directory.
 
 Python-side verification (independent of the browser):

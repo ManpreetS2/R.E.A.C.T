@@ -1,3 +1,5 @@
+> **Status note, 2026-12-30:** historical draft. The real pre-registration was recorded in `PROJECT.md` on 2026-12-28 (#99), and the study ran once on 2026-12-30 (`docs/V1_STUDY_RESULT.md`). The text below is not updated.
+
 # Pre-registration record for blind-play protocol P1 v1 (DRAFT)
 
 > **DRAFT. THIS AUTHORIZES NOTHING AND PRE-REGISTERS NOTHING.** It approves no smoke test, study, spending, credential,

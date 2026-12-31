@@ -1,3 +1,5 @@
+> **Status note, 2026-12-30:** historical. The 14 baselines this card describes were recorded once on 2026-12-18 (see `baseline-results/README.md`). The text below is the card as written on 2026-11-05 and is not updated; it authorizes nothing.
+
 **NOT AUTHORIZED: this card approves nothing.**
 
 # Baseline execution card (for the owner)

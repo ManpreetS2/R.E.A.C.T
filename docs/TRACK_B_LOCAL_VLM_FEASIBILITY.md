@@ -56,6 +56,7 @@ To close implementation gaps without disturbing P1 v1, the `omega/track-b-local-
 1. **Milestone 2 (Done):** Owner accepted P1 v1 text (`c650640`); the acceptance is recorded in the authorization commit PR #32 `ba902d9` (sibling `ff51bd3` only bases this PR).
 2. **Milestone 3 (Pending on Windows PC):** Owner executes **one** authorized 14-run `$0` scripted baseline (`plan_sha256 bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd`, `keyset.v2`) on Windows and backs up `runs/`.
 3. **Milestones 1, 4–10 (Blocked on Owner Decisions):** Smoke test authorization, Anthropic billing setup, pre-registration commit, formal 10-episode `claude-haiku-5-5` study, replay verification, footage, and final v1 release merge.
+   *Status note, 2026-12-30: M1 to M6 and M8 are done (the baselines were recorded 2026-12-18, the study ran once on 2026-12-30); M7, M9 and M10 are open. See `docs/COMPLETION_MILESTONES.json`. The text above is the historical wording.*
 
 ### Milestone Path B — Proposed Local VLM Extension (Optional, Post-Baseline / Separate Track)
 1. Approve standalone Track B addendum (pinning engine e.g. `llama.cpp`, `Qwen3-VL-8B-Instruct` `Q4_K_M` + `mmproj` SHA-256 digests, macOS platform, explicit sampling, and `local_session.py` CLI).
