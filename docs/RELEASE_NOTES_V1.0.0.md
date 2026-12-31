@@ -1,6 +1,5 @@
-# R.E.A.C.T. v1.0.0: release notes (draft)
+# R.E.A.C.T. v1.0.0: release notes
 
-Not released. No tag or release exists; the owner accepts the results (M7), decides on the open pull requests (M9) and publishes (M10). This page approves nothing.
 Changes by commit are in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What is in it
@@ -25,7 +24,6 @@ Changes by commit are in [CHANGELOG.md](../CHANGELOG.md).
 * In shells that set proxy or cloud-credential variables, two safety-gate tests in `tests/blindplay/test_local_vlm.py` fail on purpose; run them in a clean environment.
 * Playwright 1.66.1 (PR #82) is not included: it would change the recorded browser environment.
 * There is no project-wide license; ApolloLander keeps its MIT license. This is an owner decision.
-* Open: M7, M9 and M10 ([milestones](COMPLETION_MILESTONES.json)).
 
 ## Reproduce
 

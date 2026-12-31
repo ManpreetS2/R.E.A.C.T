@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Project | **R.E.A.C.T.** (internal Python package `rewardbench`) |
-| Version | 1.0.0 in `pyproject.toml`. The release itself is not published; that is the owner's decision |
+| Version | 1.0.0. Published versions are on the [releases page](https://github.com/ManpreetS2/R.E.A.C.T/releases) |
 | Status | Research prototype with one finished pre-registered study. See [the changelog](CHANGELOG.md) and [the release notes](docs/RELEASE_NOTES_V1.0.0.md) |
 | Validated LLM rankings | **None published** |
 | Repository | https://github.com/ManpreetS2/R.E.A.C.T |
@@ -40,14 +40,16 @@ game variables and no hand-written flight controller. Nothing in this repository
 
 ## Why the privileged referee is separate from the AI
 
-The referee reads the game's own state: fuel, altitude, speed. The player must never see those. So the referee runs outside the player's boundary, the host re-validates
+The referee reads the game's internal state: exact position, speed, angle and whether the flight has ended. The player never gets that data. It sees only the picture a person would see,
+including the fuel, altitude and speed figures the game draws on its screen. So the referee runs outside the player's boundary, the host re-validates
 every line the player sends, and the player sees only screenshots. The AI cannot mark its own work and cannot peek. This isolation exists on **Windows** (AppContainer)
 and **macOS** (Seatbelt); on **Linux** the isolated runtime refuses to start. The study ran on Windows. Details: [docs/ISOLATED_PLAYER_RUNTIME.md](docs/ISOLATED_PLAYER_RUNTIME.md).
 
 ## Official and exploratory evidence
 
 * **Official:** the 14 scripted baselines (2026-12-18) and the one pre-registered study (2026-12-30). Rules, limits and counting were fixed and recorded before the first model call.
-* **Exploratory:** everything else with a model, including the Opus flights below. Not pre-registered, not study data, not comparable with the study. Local open models also flew exploratory flights; none landed.
+* **Technical test:** one short Haiku flight on 2026-12-26 to check the connection ([M1](docs/M1_SMOKE_TEST_RESULT.md)). Excluded from all results.
+* **Exploratory:** every other blind-play flight with a model, including the Opus flights below. Not pre-registered, not study data, not comparable with the study. Local open models also flew exploratory flights; none landed.
 
 ## The Haiku study
 
@@ -128,7 +130,8 @@ This checks the 14 committed baseline summaries against their recorded hashes an
 
 ## What is left: R.E.A.C.T. ERP
 
-R.E.A.C.T. ERP (Expanded Research Program) is a separate, future program with new protocols. It has not started. Nothing here is part of it. The v1 milestones still open are M7 (the owner's acceptance of the results), M9 (what happens to the open pull requests) and M10 (tag and release); see [docs/COMPLETION_MILESTONES.json](docs/COMPLETION_MILESTONES.json).
+R.E.A.C.T. ERP (Expanded Research Program) is a separate, future program with new protocols. It has not started. Nothing here is part of it. A question for it, for example: does a model that lands under
+exploratory conditions also land in a pre-registered study? The state of the v1 milestones is in [docs/COMPLETION_MILESTONES.json](docs/COMPLETION_MILESTONES.json).
 
 ## The earlier controller-tuning track
 
