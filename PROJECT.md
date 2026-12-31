@@ -67,7 +67,7 @@
 - **Security amendment:** Before any real key is used, replace denylist-only credential-ACL validation with fail-closed checking of owner SID and narrowly justified principals; test a file granting access to a different specific user SID. Require independent safety review.
 - **D15 outstanding:** Private off-machine raw-data backup, Console billing/credits/organization and workspace spending limits, credential creation/storage, reviewed live-flag commit and terminal confirmation are separate owner-only actions. None has been scheduled or performed by this approval.
 
-**Release gate:** Protocol text and related code remain pending amendment and verification; pre-registration, official baselines, real API traffic, spend and merge actions remain blocked. The most recently audited v1 milestone score is **29/100**. See the companion owner-decision table for individual statuses.
+**Release gate:** Protocol text and related code remain pending amendment and verification; pre-registration, official baselines, real API traffic, spend and merge actions remain blocked. The most recently audited v1 milestone score is **29/100**. See the companion owner-decision table for individual statuses. *(Note, 2026-12-30: the score is now 80/100; M7, M9 and M10 are open. See `docs/COMPLETION_MILESTONES.json`.)*
 
 
 #### P1 v1 final protocol acceptance and baseline authorization — 2026-11-05

@@ -16,8 +16,10 @@ Repository: `ManpreetS2/R.E.A.C.T`.
 * **Controller-tuning track (historical):** two small pilots with `openai:gpt-5.4-mini`, total recorded spend **$0.106019**;
   neither found feedback-driven improvement (`docs/assets/study-v2-pilot/RESULTS.md`, `docs/assets/study-v3/PILOT_RESULTS.md`).
 * **Track B (local model):** offline preparation only; parked by the owner.
-* **Branches and PRs:** the research line is on `main`. PRs #3 to #11 stay open as an archive; do not merge them. No tag or
-  release until the study results exist (`docs/V1_RELEASE_INTEGRATION_PLAN.md`).
+* **Exploratory flights (not study data):** after the study, Claude Opus 5.6 flew 4 flights that landed (3 different flights and one deliberate repeat, not independent),
+  with other settings and looser limits than the study, so they are not comparable with it (`docs/V1_STUDY_RESULT.md`).
+* **Branches and PRs:** the research line is on `main`. PRs #3 to #11 stay open as an archive; do not merge them. The study results now exist;
+  the tag and release are still the owner's decision (M9, M10). The proposed disposition is in `docs/V1_RELEASE_INTEGRATION_PLAN.md`.
 
 ## Checking the repository (free, offline)
 

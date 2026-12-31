@@ -1,3 +1,5 @@
+> **Status note, 2026-12-30:** historical. The baselines were recorded on 2026-12-18 on the owner's Windows PC, and the one study session ran on 2026-12-30 (`docs/V1_STUDY_RESULT.md`). The text below is not updated.
+
 # R.E.A.C.T. Canonical Execution & Local Environment Packages (Preparation Only)
 
 **Status:** **NOT EXECUTED / NOT AUTHORIZED FROM MACOS.** Preserves `model_gateway.LIVE_CALLS_PERMITTED = False` and `local_transport.LOCAL_VLM_PERMITTED = False`.

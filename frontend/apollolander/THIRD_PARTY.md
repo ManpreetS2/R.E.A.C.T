@@ -20,7 +20,7 @@ Third-party pieces shipped inside that repository:
 | `upstream/perlin.js` | Simplex/Perlin noise by Stefan Gustavson, optimised by Peter Eastman, JS port by Joseph Gentle | Public domain (header in the file). Attribution retained. |
 | `upstream/libs/audio.js`, `jsfx.js`, `jsfxlib.js` | Procedural sound (jsfx / jsfxr style) | No license header in the upstream files. Used only by the original game's audio. The experiment simulator does not load them. |
 | `upstream/libs/rAF.js` | requestAnimationFrame polyfill by Erik Möller, Paul Irish, and Tino Zijdel | Comment credits the authors. Original game only. |
-| `upstream/libs/Vector2.js`, `KeyTracker.js`, `TouchController.js` | Game utilities in the same repository | Covered by the MIT license above. No separate notice in the files. |
+| `upstream/libs/Vector2.js`, `upstream/libs/KeyTracker.js`, `upstream/TouchController.js` | Game utilities in the same repository | Covered by the MIT license above. No separate notice in the files. |
 | `upstream/fonts/avhersheysimplexmedium-webfont.woff` and `.woff2` | Hershey Simplex webfont | Hershey vector fonts are U.S. government work and are public domain. The webfont packaging has no extra license file in the repository. Kept only to preserve the original on-screen type. |
 
 Do not strip `upstream/LICENSE` when redistributing the game.
