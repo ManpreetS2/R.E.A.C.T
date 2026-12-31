@@ -15,7 +15,7 @@ New here? [Read it in plain English](docs/EXPLAINED.md). The canonical plan is [
 ## What it is
 
 A test bench for one question, with the software to run it, record it and check it. The game is ApolloLander, a moon-landing game by Seb Lee-Delisle (MIT).
-Everything the bench does is recorded, so another person can replay it.
+Every session is recorded, so anyone who has the record can replay it.
 
 ## The original question
 
@@ -24,9 +24,9 @@ game variables and no hand-written flight controller. Nothing in this repository
 
 ## What the software does
 
-* Runs the authentic upstream game in Chromium and gives the player only screenshots and a few keys.
+* Runs the authentic upstream game in Chromium and gives the player only screenshots, simple counters and a fixed set of keys.
 * Runs the player inside an operating-system boundary, so it cannot read the game's code or the referee.
-* Lets a model play through a gateway that enforces call, token and money limits and keeps a ledger. No live call is possible in this repository: `LIVE_CALLS_PERMITTED` is `False`.
+* Lets a model play through a gateway that enforces call, token and money limits and keeps a ledger. Live blind-play calls are switched off: `LIVE_CALLS_PERMITTED` is `False`. (The older controller-tuning track has its own paid-call command, which needs a key and an explicit authorization flag.)
 * Records every session, and replays it in a fresh browser to check that every screenshot comes out identical.
 * Reports the results next to 14 scripted baselines that never look at the screen, and can film a session from its replayed record.
 * Also holds an older, separate track: an AI editing the numbers of a hand-written autopilot ([below](#the-earlier-controller-tuning-track)).
@@ -34,15 +34,15 @@ game variables and no hand-written flight controller. Nothing in this repository
 ## How screenshot, model and keyboard fit together
 
 1. The host gives the player the fixed text "Land the rocket." and two tools: `observe` (take a screenshot) and `act` (hold some keys for a number of frames, at most 120).
-2. The model gets a PNG screenshot back. It can reply with text and tool calls; a reply without a valid tool call is answered with the fixed reminder "Use a tool to continue."
+2. The model gets a PNG screenshot and simple counters back. It can reply with text and tool calls; a reply without a valid tool call is answered with the fixed reminder "Use a tool to continue."
 3. The host checks every tool call against the contract, forwards only valid ones to the game, and runs the game for those frames.
 4. The referee watches the game from outside and decides each flight's outcome (landing, crash or unfinished). A statement by the model never counts.
 
 ## Why the privileged referee is separate from the AI
 
-The referee reads the game's internal state: exact position, speed, angle and whether the flight has ended. The player never gets that data. It sees only the picture a person would see,
-including the fuel, altitude and speed figures the game draws on its screen. So the referee runs outside the player's boundary, the host re-validates
-every line the player sends, and the player sees only screenshots. The AI cannot mark its own work and cannot peek. This isolation exists on **Windows** (AppContainer)
+The referee reads the game's internal state, such as exact position, speed and angle. The player never gets that data. It gets the picture a person would see,
+including the fuel, altitude and speed figures the game draws on its screen, plus simple counters: flight number, frames used, frame limit, and whether the flight or session has ended. So the referee runs outside the player's boundary, the host re-validates
+every line the player sends, and the player gets only screenshots and those counters. The AI cannot mark its own work and cannot peek. This isolation exists on **Windows** (AppContainer)
 and **macOS** (Seatbelt); on **Linux** the isolated runtime refuses to start. The study ran on Windows. Details: [docs/ISOLATED_PLAYER_RUNTIME.md](docs/ISOLATED_PLAYER_RUNTIME.md).
 
 ## Official and exploratory evidence
@@ -96,8 +96,7 @@ node frontend/apollolander/experiment/physics.test.js
 ```
 
 The full suite takes several minutes. Without the Chromium download the browser tests are skipped, and `REACT_REQUIRE_BROWSER=1` makes that a failure. The isolation tests need Windows or macOS and are skipped on Linux.
-In a managed or cloud shell that sets proxy or cloud-credential variables (`HTTPS_PROXY`, `AWS_*`, `ANTHROPIC_BASE_URL`), two safety-gate tests in `tests/blindplay/test_local_vlm.py` refuse on purpose and fail;
-run them in a clean environment. Recorded runs: [docs/INSTALL_VERIFICATION.md](docs/INSTALL_VERIFICATION.md).
+Recorded runs: [docs/INSTALL_VERIFICATION.md](docs/INSTALL_VERIFICATION.md).
 
 Free offline reproduction:
 
@@ -170,7 +169,7 @@ flowchart LR
 | Authorized live CLI + spend gates | **Proven** with mocked HTTP |
 | Real OpenAI controller-tuning pilots | **Exploratory:** v2 (Mission 010, 12 calls) and v3 (Mission 012, 18 calls) with GPT-5.4-mini; valid controllers; no measured feedback-driven gain; no cross-provider model rankings |
 | Blind play: real AI connected to the game | **One technical test flight** (M1, 30 calls, 1,165 frames, unfinished: no landing, no crash). Not a study result |
-| Blind play: the study (10 flights) | **Run once, 2026-12-30: no landing.** 0 of 10 flights finished; stopped by a rule fixed beforehand ([result](docs/V1_STUDY_RESULT.md)) |
+| Blind play: the study (10 flights) | **Run once, 2026-12-30: no flight completed.** Flight 1 was cut short by a rule fixed beforehand; flights 2 to 10 never started ([result](docs/V1_STUDY_RESULT.md)) |
 | Blind play: exploratory flights, Claude Opus 5.6 | **4 of 4 landed** (3 different flights and one deliberate repeat, not independent), checked by replay. Not pre-registered, other settings than the study |
 | Independently validated model ranking | **Empty** — not claimed |
 
@@ -374,7 +373,7 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 | `docs/M1_SMOKE_TEST_RESULT.md` | The one AI technical test flight, reported in full |
 | `CHANGELOG.md`, `docs/RELEASE_NOTES_V1.0.0.md` | What v1.0.0 contains, its limits and known issues |
 | `docs/V1_STUDY_RESULT.md` | The study result, and the separate exploratory landings |
-| `docs/V1_RELEASE_INTEGRATION_PLAN.md` | What happens to the open pull requests (proposed, waits for the owner) |
+| `docs/V1_RELEASE_INTEGRATION_PLAN.md` | What happens to the open pull requests |
 | `docs/RESULTS_AND_LIMITATIONS.md` | Baselines, study, the two pilots and all limitations |
 | `docs/DEMO.md` | Short technical demonstration plan |
 | `docs/FINAL_EVALUATION_PROTOCOL.md` | Burned vs reserved final-eval cohorts |

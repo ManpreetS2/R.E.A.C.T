@@ -1,6 +1,6 @@
 # R.E.A.C.T. v1.0.0: release notes
 
-Changes by commit are in [CHANGELOG.md](../CHANGELOG.md).
+A short list of changes is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What is in it
 
@@ -18,10 +18,10 @@ Changes by commit are in [CHANGELOG.md](../CHANGELOG.md).
 ## Limitations and known issues
 
 * One model per result, one fixed start, one platform (the study ran on the owner's Windows PC); several settings differ between the study and the exploratory flights. All limitations: [RESULTS_AND_LIMITATIONS.md](RESULTS_AND_LIMITATIONS.md).
-* The study's cost, $0.1885439 by the ledger, has not yet been compared with the provider Console. Exploratory costs are calculated from reported token counts, outside the study's ledger.
+* The study's cost, $0.1885439 by the ledger, had not been compared with the provider Console on 2026-12-30. Exploratory costs are calculated from reported token counts, outside the study's ledger.
 * The study's browser (Chromium 160.0.8195.19) differs from the baselines' (156.0.8078.4).
 * Scripts that check a recorded session against the screen (`scripts/check_hud_agreement.py`) report NOT OK for the study, because no flight finished.
-* In shells that set proxy or cloud-credential variables, two safety-gate tests in `tests/blindplay/test_local_vlm.py` fail on purpose; run them in a clean environment.
+* `notebooks/run_m4_mock_benchmark.py` does not run on Windows, because it needs a Python module that exists only on macOS and Linux. Its 15 tests are skipped there.
 * Playwright 1.66.1 (PR #82) is not included: it would change the recorded browser environment.
 * There is no project-wide license; ApolloLander keeps its MIT license. This is an owner decision.
 

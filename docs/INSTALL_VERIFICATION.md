@@ -61,7 +61,7 @@ No stale commands, wrong paths or missing extras were found. `blindplay` extra (
 This is a record of one run. It does not award any milestone points, and the owner has not accepted it.
 
 - Machine: Windows 11 Pro 10.0.26300, Python 3.13.5, Node v22.17.1, Chromium 160.0.8195.19 (Playwright 1.66.0)
-- Code: branch `release/v1.0.0`, cloned to a new folder with a fresh virtual environment. The commands of the README were run in order, with stdin from the null device. The suite was run on `0cfa43b` (the later commits change only this file).
+- Code: branch `release/v1.0.0`, cloned to a new folder with a fresh virtual environment. The commands of the README were run in order, with stdin from the null device. The suite was run on `0cfa43b` (the later commits change only documentation).
 - No model API was called and no key was used. `LIVE_CALLS_PERMITTED` stays `False`.
 
 | Step | Command | Result |
