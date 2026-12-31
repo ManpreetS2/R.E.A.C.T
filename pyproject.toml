@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rewardbench"
-version = "0.1.0"
+version = "1.0.0"
 description = "In-context reward-driven LLM adaptation benchmark. Compares how models adapt from numerical rewards without weight updates."
 requires-python = ">=3.11"
 dependencies = [
