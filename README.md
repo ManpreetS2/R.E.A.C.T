@@ -2,21 +2,139 @@
 
 **Reward-Enhanced Adaptive Controller Testing**
 
-New here? [Read it in plain English](docs/EXPLAINED.md), with a free demo page you can build offline.
-
-**Canonical research and development plan: [PROJECT.md](PROJECT.md).** Read it before planning missions; [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) direct coding agents to it. The full Google Docs master plan (all 421 paragraphs, including the owner's October 17 decision) has been migrated there.
-
-**Primary research vision:** Can an AI learn to play the original ApolloLander using only genuine screenshots and bounded keyboard actions after being told "Land the rocket"? **In the one pre-registered study the AI did not land:** Claude Haiku 5.5 stopped using the controls during its first flight, and none of the ten planned flights finished. See [the study result](docs/V1_STUDY_RESULT.md). In [separate exploratory flights](docs/V1_STUDY_RESULT.md#separate-from-the-study-exploratory-flights), not pre-registered and not part of the study, Claude Opus 5.6 made 4 landings in 4 flights (one a deliberate repeat). It had the same instructions but a different model, more thinking and looser limits, so the two are not comparable. Neither result shows learning.
-
-**Existing controller-tuning research track:** R.E.A.C.T. also asks whether an LLM revising a constrained guidance controller changes its behavior usefully in response to reward feedback. This is **in-context** adaptation, not weight training. The 12-call Mission 010 pilot produced valid controllers but **did not demonstrate feedback-driven improvement**. See [the committed results](docs/assets/study-v2-pilot/RESULTS.md). Do not conflate controller-parameter tuning with autonomous blind visual gameplay.
-
 | | |
 | --- | --- |
-| Project | **R.E.A.C.T.** |
-| Internal package | **`rewardbench`** |
-| Status | Engineering / research **prototype** (v1) |
+| Project | **R.E.A.C.T.** (internal Python package `rewardbench`) |
+| Version | 1.0.0 in `pyproject.toml`. The release itself is not published; that is the owner's decision |
+| Status | Research prototype with one finished pre-registered study. See [the changelog](CHANGELOG.md) and [the release notes](docs/RELEASE_NOTES_V1.0.0.md) |
 | Validated LLM rankings | **None published** |
 | Repository | https://github.com/ManpreetS2/R.E.A.C.T |
+
+New here? [Read it in plain English](docs/EXPLAINED.md). The canonical plan is [PROJECT.md](PROJECT.md); coding agents start from [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
+
+## What it is
+
+A test bench for one question, with the software to run it, record it and check it. The game is ApolloLander, a moon-landing game by Seb Lee-Delisle (MIT).
+Everything the bench does is recorded, so another person can replay it.
+
+## The original question
+
+Told only "Land the rocket", can an AI land the original ApolloLander by trying, looking at the screen and trying again, using only genuine screenshots and bounded keyboard actions? It gets no
+game variables and no hand-written flight controller. Nothing in this repository answers that question: the one pre-registered study did not finish a flight (below).
+
+## What the software does
+
+* Runs the authentic upstream game in Chromium and gives the player only screenshots and a few keys.
+* Runs the player inside an operating-system boundary, so it cannot read the game's code or the referee.
+* Lets a model play through a gateway that enforces call, token and money limits and keeps a ledger. No live call is possible in this repository: `LIVE_CALLS_PERMITTED` is `False`.
+* Records every session, and replays it in a fresh browser to check that every screenshot comes out identical.
+* Reports the results next to 14 scripted baselines that never look at the screen, and can film a session from its replayed record.
+* Also holds an older, separate track: an AI editing the numbers of a hand-written autopilot ([below](#the-earlier-controller-tuning-track)).
+
+## How screenshot, model and keyboard fit together
+
+1. The host gives the player the fixed text "Land the rocket." and two tools: `observe` (take a screenshot) and `act` (hold some keys for a number of frames, at most 120).
+2. The model gets a PNG screenshot back. It can reply with text and tool calls; a reply without a valid tool call is answered with the fixed reminder "Use a tool to continue."
+3. The host checks every tool call against the contract, forwards only valid ones to the game, and runs the game for those frames.
+4. The referee watches the game from outside and decides each flight's outcome (landing, crash or unfinished). A statement by the model never counts.
+
+## Why the privileged referee is separate from the AI
+
+The referee reads the game's own state: fuel, altitude, speed. The player must never see those. So the referee runs outside the player's boundary, the host re-validates
+every line the player sends, and the player sees only screenshots. The AI cannot mark its own work and cannot peek. This isolation exists on **Windows** (AppContainer)
+and **macOS** (Seatbelt); on **Linux** the isolated runtime refuses to start. The study ran on Windows. Details: [docs/ISOLATED_PLAYER_RUNTIME.md](docs/ISOLATED_PLAYER_RUNTIME.md).
+
+## Official and exploratory evidence
+
+* **Official:** the 14 scripted baselines (2026-12-18) and the one pre-registered study (2026-12-30). Rules, limits and counting were fixed and recorded before the first model call.
+* **Exploratory:** everything else with a model, including the Opus flights below. Not pre-registered, not study data, not comparable with the study. Local open models also flew exploratory flights; none landed.
+
+## The Haiku study
+
+Claude Haiku 5.5 (effort low, thinking disabled) had one session of up to ten flights on one fixed start. **No flight was completed.** In flight 1, at 1,755 of 8,000 frames, the model wrote that it would
+make no more tool calls. After 10 replies in a row without a tool call, a rule fixed beforehand ended the session. Flights 2 to 10 never started. The replay reproduced all 103 screenshots.
+This says that this configuration did not finish a flight under these rules. It does not say what it would have done if it had kept playing. Full result: [docs/V1_STUDY_RESULT.md](docs/V1_STUDY_RESULT.md).
+
+## What Opus 5.6 demonstrated
+
+> **Exploratory. Not pre-registered, not study data, not comparable with the study.**
+
+![The game's screen after the first exploratory landing: YOU DID IT! PERFECT LANDING 200 POINTS](docs/assets/v1-study/exploratory-landing.png)
+
+*Exploratory: the screen after the first Claude Opus 5.6 landing.*
+
+After the study, Claude Opus 5.6 flew 4 flights in two sessions, and the referee scored all 4 as perfect landings. They are 3 different flights: one was a deliberate repeat of the same key presses, and
+the flights of one session are not independent. The model, effort, thinking, screenshot history and limits all differed from the study, and the limits were looser. The flights were replayed with identical screenshots.
+This shows that a landing happened under these exploratory conditions. See [the details and limits](docs/V1_STUDY_RESULT.md#separate-from-the-study-exploratory-flights).
+
+## What the results do not prove
+
+No claim of learning, superiority, generalisation or a success rate. One model per result, one fixed start, one platform, a few flights, and several settings changed at once between the Haiku study and
+the Opus flights. The Opus model may know this kind of game from its training. A claim would need a new protocol and a new pre-registration. All limitations: [docs/RESULTS_AND_LIMITATIONS.md](docs/RESULTS_AND_LIMITATIONS.md).
+
+## Install, test and reproduce offline
+
+Python **3.11+** (3.12 recommended). Node.js is needed for the physics test and the ApolloLander physics. No API key and no network model call is needed for anything in this section.
+
+```bash
+git clone https://github.com/ManpreetS2/R.E.A.C.T
+cd R.E.A.C.T
+python -m venv .venv
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev,analysis,environments,blindplay]"
+python -m playwright install chromium
+```
+
+Tests:
+
+```bash
+python -m pytest tests -q
+node frontend/apollolander/experiment/physics.test.js
+```
+
+The full suite takes several minutes. Without the Chromium download the browser tests are skipped, and `REACT_REQUIRE_BROWSER=1` makes that a failure. The isolation tests need Windows or macOS and are skipped on Linux.
+In a managed or cloud shell that sets proxy or cloud-credential variables (`HTTPS_PROXY`, `AWS_*`, `ANTHROPIC_BASE_URL`), two safety-gate tests in `tests/blindplay/test_local_vlm.py` refuse on purpose and fail;
+run them in a clean environment. Recorded runs: [docs/INSTALL_VERIFICATION.md](docs/INSTALL_VERIFICATION.md).
+
+Free offline reproduction:
+
+```bash
+# Both arms of the scripted demonstration, 41 flight replays, reports and figures (use a new output folder each time)
+python examples/verify_offline_v1.py --out runs/offline-v1-verification
+
+# Record a short scripted blind-play session (no AI) and replay it in a fresh browser
+python -m rewardbench.blindplay.scripted --script key-sweep --episodes 1 --episode-frame-budget 600 --out runs/blind-visual/demo-1
+python -m rewardbench.blindplay.replay runs/blind-visual/demo-1
+
+# A free web page with two simulated flights
+python examples/plain_english_demo.py --out runs/plain-demo
+```
+
+More offline commands, such as the matched demonstration arms and the one-command operator, are under [Offline tools](#offline-tools) below.
+
+## Examine the published evidence
+
+```bash
+python scripts/verify_baseline_results.py baseline-results/2026-12-18-ba902d95
+```
+
+This checks the 14 committed baseline summaries against their recorded hashes and plan. The raw runs are private, so the checks that need them are reported as skipped.
+
+* [`docs/assets/v1-study/REPORT.md`](docs/assets/v1-study/REPORT.md) is the unchanged report of the study's session: every flight, the baselines, the cost and the sha256 of the session's files.
+  The hash of the report itself is in [docs/V1_STUDY_RESULT.md](docs/V1_STUDY_RESULT.md).
+* **Private, not in this repository:** the raw session records and screenshots, the raw baseline runs (4,613 files, hashed in `baseline-results/`), and the film. The owner keeps them. The published hashes let you check a copy if you are given one.
+* To check a session you recorded yourself: `python scripts/check_hud_agreement.py runs/blind-visual/<id>` compares the referee's record with the screen's own figures.
+
+## What is left: R.E.A.C.T. ERP
+
+R.E.A.C.T. ERP (Expanded Research Program) is a separate, future program with new protocols. It has not started. Nothing here is part of it. The v1 milestones still open are M7 (the owner's acceptance of the results), M9 (what happens to the open pull requests) and M10 (tag and release); see [docs/COMPLETION_MILESTONES.json](docs/COMPLETION_MILESTONES.json).
+
+## The earlier controller-tuning track
+
+R.E.A.C.T. also asks whether an LLM revising a constrained guidance controller changes its behavior usefully in response to reward feedback. This is **in-context** adaptation, not weight training.
+The 12-call Mission 010 pilot produced valid controllers but **did not demonstrate feedback-driven improvement**. See [the committed results](docs/assets/study-v2-pilot/RESULTS.md).
+Do not conflate controller-parameter tuning with blind visual gameplay.
 
 ```mermaid
 flowchart LR
@@ -80,70 +198,7 @@ Paired configs share simulator settings and seed lists; only feedback condition 
 See [the independent offline v1 audit](docs/OFFLINE_V1_VERIFICATION.md) for the
 verified release scope, repairs, exact evidence, and remaining research limits.
 
-## Quick start
-
-Python **3.11+** (3.12 recommended) and Node.js (ApolloLander physics).
-
-```bash
-git clone https://github.com/ManpreetS2/R.E.A.C.T
-cd R.E.A.C.T
-python3.12 -m venv .venv
-source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev,analysis,environments]"
-```
-
-### Tests
-
-```bash
-python -m pytest tests -q
-node frontend/apollolander/experiment/physics.test.js
-```
-
-No API key required. The full suite takes about 5 minutes. If you run it inside a
-managed or cloud shell that sets proxy or cloud-credential variables (`HTTPS_PROXY`,
-`AWS_*`, `ANTHROPIC_BASE_URL`), two safety-gate tests in
-`tests/blindplay/test_local_vlm.py` refuse on purpose and fail; run them in a clean
-environment instead. Details: [docs/INSTALL_VERIFICATION.md](docs/INSTALL_VERIFICATION.md).
-
-The blind-play tests drive the real game in a browser and are skipped unless the
-extra is installed:
-
-```bash
-python -m pip install -e ".[dev,blindplay]"
-python -m playwright install chromium
-python -m pytest tests/blindplay -q
-```
-
-If the Chromium download fails, the browser tests are skipped and the run still passes. Set
-`REACT_REQUIRE_BROWSER=1` to make a missing browser count as a failure.
-
-The isolated player runtime needs Windows or macOS; on Linux it refuses to start and
-those isolation tests are skipped.
-
-Check the committed non-AI baseline results (raw runs are not in the repository, so
-the checks that need them are reported as skipped):
-
-```bash
-python scripts/verify_baseline_results.py baseline-results/2026-12-18-ba902d95
-```
-
-Check that a recorded blind-play session's referee record agrees with what the game's own screen showed (replays a
-temporary copy in Chromium; needs the blind-play extra; the session folder is only read). Skip this on a fresh clone:
-it needs a session you have recorded yourself, and none is in the repository:
-
-```bash
-python scripts/check_hud_agreement.py runs/blind-visual/<id>
-```
-
-Repeat the entire offline demonstration twice in fresh databases, verify SQLite,
-41 flight replays, and report/figure determinism:
-
-```bash
-python examples/verify_offline_v1.py --out runs/offline-v1-verification
-```
-
-Use a new output directory on each invocation; existing evidence is preserved.
+## Offline tools
 
 ### One-command operator
 
@@ -158,11 +213,11 @@ Runs development → freeze → sealed held-out → report into one directory, s
 ### Real-model study (revised exploratory protocol v2; pilot run, no feedback effect found)
 
 The v2 pilot (12 `gpt-5.4-mini` calls, $0.039) produced 12/12 valid guidance controllers and gentle 8/8 landings,
-but no feedback-driven improvement: the no-feedback arm improved most and the numerical-reward arm got worse. See
+but no feedback-driven gain: the no-feedback arm gained most and the numerical-reward arm lost. See
 `docs/assets/study-v2-pilot/RESULTS.md`.
 
 The controlled redesign (`docs/STUDY_V3_PROTOCOL.md`) starts every arm from the same fixed failing
-controller (crash-type and timeout-type), measures improvement from that shared start against matched random
+controller (crash-type and timeout-type), measures the gain from that shared start against matched random
 search, and checks whether edits move in the direction the failure calls for. Free tools:
 `python -m rewardbench.study_v3 budget`, then `python -m rewardbench.study_v3 rehearse --out runs/v3-rehearsal`
 (scripted mock, about a minute) and `python -m rewardbench.study_v3 analyze --out runs/v3-rehearsal`; `seed` needs
@@ -314,7 +369,9 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 | `docs/PROJECT_HANDOFF.md` | Current state in one page |
 | `docs/COMPLETION_MILESTONES.json` | Scored v1 milestones and what each one needs |
 | `docs/M1_SMOKE_TEST_RESULT.md` | The one AI technical test flight, reported in full |
+| `CHANGELOG.md`, `docs/RELEASE_NOTES_V1.0.0.md` | What v1.0.0 contains, its limits and known issues |
 | `docs/V1_STUDY_RESULT.md` | The study result, and the separate exploratory landings |
+| `docs/V1_RELEASE_INTEGRATION_PLAN.md` | What happens to the open pull requests (proposed, waits for the owner) |
 | `docs/RESULTS_AND_LIMITATIONS.md` | Baselines, study, the two pilots and all limitations |
 | `docs/DEMO.md` | Short technical demonstration plan |
 | `docs/FINAL_EVALUATION_PROTOCOL.md` | Burned vs reserved final-eval cohorts |
