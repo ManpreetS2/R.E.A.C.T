@@ -300,11 +300,11 @@ class SpendLedger:
             self._witness = witness
             witness(tip, self._state(records).committed)
 
-    def record_console_total(self, amount: Any) -> None:
+    def record_console_total(self, amount: Any, *, confirmed_with: str = "terminal") -> None:
         """What a person read in the provider's Console before a session. It is evidence and changes no total."""
         with _locked(self.path):
             _, tip, torn = self._read()
-            self._append({"event": "console_total_confirmed", "amount_usd": str(usd(amount))}, tip, torn)
+            self._append({"event": "console_total_confirmed", "amount_usd": str(usd(amount)), "confirmed_with": confirmed_with}, tip, torn)
 
     def record_key_check(self, outcome: str) -> None:
         """That the key is being checked, and what came of it. The check is free and changes no total."""

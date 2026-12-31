@@ -7,7 +7,8 @@
 ``template`` prints the provisional authorization for the owner to review, change and fill in. Printing it approves nothing.
 ``run`` needs an open gate (see ``live_transport``) and then a person at a real terminal, who types the total already spent
 according to the provider's Console (local files cannot show every lost record) and then an exact sentence, so no
-script or automated agent can start spending on its own. Then one free request checks the key, before the approval is used up.
+script or automated agent can start spending on its own. An owner who is not at a terminal can answer with their password instead
+(``--owner-password-file`` and ``--console-total``, see ``owner_password``). Then one free request checks the key, before the approval is used up.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, TextIO
 
-from rewardbench.blindplay import host as host_mod, isolation, live_transport, model_gateway, offline_demo, referee, runtime_image, spend_ledger
+from rewardbench.blindplay import host as host_mod, isolation, live_transport, model_gateway, offline_demo, owner_password, referee, runtime_image, spend_ledger
 
 
 def template() -> dict[str, Any]:
@@ -97,6 +98,26 @@ def confirm_console_total(session: live_transport.LiveSession, *, stdin: TextIO,
     if missing >= Decimal("0.01"):   # less than a cent is the Console's rounding
         _count_missing(session, total=total, known=known, missing=missing, cap=cap, stdin=stdin, stdout=stdout)
     session.ledger.record_console_total(typed)
+
+
+def accept_console_total(session: live_transport.LiveSession, typed: str) -> None:
+    """The Console total when the owner answers with the password instead of at a terminal. Money this ledger does not have is not
+    counted here: that needs the person's own decision at a terminal."""
+    typed = typed.strip().removeprefix("$")
+    if not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,9})?", typed):
+        raise live_transport.LiveGateRefused("the Console total is not a USD amount")
+    known = session.ledger.state().committed - live_transport.RECORDED_SPENDING_USD
+    missing = spend_ledger.usd(typed) - known
+    if missing >= Decimal("0.01"):
+        raise live_transport.LiveGateRefused(f"the Console shows {spend_ledger.money(missing)} more than this ledger; run the command at a "
+                                             "terminal to decide about it")
+    session.ledger.record_console_total(typed, confirmed_with="password")
+
+
+def require_password(auth: live_transport.LiveAuthorization, password_file: Path, stored: Path, *, stdout: TextIO) -> None:
+    owner_password.check(owner_password.read_password(password_file), stored)
+    stdout.write(f"Confirmed with the owner's password: {confirmation_sentence(auth)}\n")
+    stdout.flush()
 
 
 def _count_missing(session: live_transport.LiveSession, *, total: Decimal, known: Decimal, missing: Decimal, cap: Decimal,
@@ -297,12 +318,16 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--ledger", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True, help="new, empty directory")
     run.add_argument("--smoke-session", type=Path, help="study only: the folder with the smoke test's records")
+    run.add_argument("--owner-password-file", type=Path, help="private file with the password the owner just typed, instead of a terminal")
+    run.add_argument("--console-total", help="with --owner-password-file: the project's total in USD, as the owner read it in the Console")
     fix = commands.add_parser("reconcile", help="list the ledger's charges, or correct one from the provider's Console")
     fix.add_argument("--ledger", type=Path, required=True)
     fix.add_argument("--charge", help="the charge's id, as listed")
     fix.add_argument("--amount", help="what it really cost, in USD")
     fix.add_argument("--note", help="where that number comes from")
     args = parser.parse_args(argv)
+    if args.command == "run" and (args.owner_password_file is None) != (args.console_total is None):
+        parser.error("--owner-password-file and --console-total belong together")
     if args.command == "template":
         if args.study != bool(args.smoke_session and args.ledger) or bool(args.smoke_session) != bool(args.ledger):
             parser.error("--study, --smoke-session and --ledger belong together")
@@ -327,9 +352,14 @@ def main(argv: list[str] | None = None) -> int:
         found = check_ready(session, args.out)
         if live_transport.is_study(session.authorization):
             show_computer(found, stdout=sys.stdout)
-        confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
+        if args.owner_password_file is None:
+            confirm_console_total(session, stdin=sys.stdin, stdout=sys.stdout)
+        else:       # the password first: without it nothing is recorded
+            require_password(session.authorization, args.owner_password_file, args.credential.with_name(owner_password.FILE_NAME), stdout=sys.stdout)
+            accept_console_total(session, args.console_total)
         live_transport.check_study_ledger(session.authorization, session.ledger)    # money counted just now changes what is left
-        require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
+        if args.owner_password_file is None:
+            require_human(session.authorization, stdin=sys.stdin, stdout=sys.stdout)
         live_transport.check_key(session)
     except KeyboardInterrupt:
         print("\nREFUSED: stopped before the start. No model was called, nothing was spent, and this approval can still be used", file=sys.stderr)

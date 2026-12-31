@@ -123,7 +123,7 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 5b | Study only | See [the study](#the-one-study-session-m5). A smoke-test file never needs or gets this |
 | 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
 | 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
-| 8 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
+| 8 | A person at a real terminal (`live_session.py`), or the owner's password | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed; with the password: it is wrong or not set, or the Console shows more than the ledger |
 
 **Then the key is checked for free.** One request to `/v1/messages/count_tokens` goes out after the sentence and before the approval is used. It
 generates nothing, and the [documentation](https://platform.claude.com/docs/en/build-with-claude/token-counting) calls it "free to use" (read on
@@ -144,6 +144,15 @@ After that, the gateway requires the transport to be bound to the exact configur
 fields, any other model, and calls beyond the authorized number.
 
 **The human step means no script or agent can start spending on its own**, including Claude Code. Flipping the flag and writing the authorization are not enough.
+
+**The owner's password** is a second way to give that yes, for an owner who is on their phone. They choose it once in a private input box:
+`python -m rewardbench.blindplay.owner_password --password-file <file> --store "$env:USERPROFILE\.react-secrets\owner-password.json"`. Only a
+salted hash is stored. For each paid session the box asks for it again, shows the model and the most it can spend, and asks for the Console
+total. An agent then adds `--owner-password-file <file> --console-total <USD>` to the `run` command. Every other check stays. The ledger notes
+`confirmed_with: password`. If the Console shows more than the ledger, only a terminal will do.
+
+*Its limit:* it is weaker than the terminal against a program on this computer. One that runs as your user can read the password while the file
+exists, or replace the hash. So an agent must ask for a new answer each time, never keep or reuse one, and never write it in a chat or a log.
 
 ### Why the standard library
 
