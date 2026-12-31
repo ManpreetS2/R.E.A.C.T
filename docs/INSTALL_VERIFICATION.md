@@ -55,3 +55,31 @@ No stale commands, wrong paths or missing extras were found. `blindplay` extra (
 - The real game in a browser (ApolloLander through Playwright / `blindplay` extra) and Chrome
 - GPU or local model (Track B) runs
 - Anything that needs a provider key (live API calls stay forbidden)
+
+## 2026-12-30: clean clone on Windows (M10 preparation)
+
+This is a record of one run. It does not award any milestone points, and the owner has not accepted it.
+
+- Machine: Windows 11 Pro 10.0.26300, Python 3.13.5, Node v22.17.1, Chromium 160.0.8195.19 (Playwright 1.66.0)
+- Code: branch `release/v1.0.0`, cloned to a new folder with a fresh virtual environment. The commands of the README were run in order, with stdin from the null device. The suite was run on `0cfa43b` (the later commits change only this file).
+- No model API was called and no key was used. `LIVE_CALLS_PERMITTED` stays `False`.
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Install | `python -m pip install -e ".[dev,analysis,environments,blindplay]"` | OK, `rewardbench 1.0.0`, `playwright 1.66.0` |
+| Browser | `python -m playwright install chromium` | OK |
+| Physics tests | `node frontend/apollolander/experiment/physics.test.js` | exit 0 (`replay.test.js` also exit 0) |
+| Baseline check | `python scripts/verify_baseline_results.py baseline-results/2026-12-18-ba902d95` | 34 passed, 0 failed, 3 skipped (raw evidence hashes, outcome recomputation and Chromium replay: the raw runs are not in the repository) |
+| Offline verification | `python examples/verify_offline_v1.py --out runs/offline-v1-verification` | OK: two paired workflows, 41 replays |
+| Plain-English demo | `python examples/plain_english_demo.py --out runs/plain-demo` | OK, wrote `index.html` |
+| Offline demonstration | `rewardbench.run` (both configs, mock), `rewardbench.heldout`, `rewardbench.analysis report`, the flight replay snippet | OK, `matched` is `True` |
+| Record and replay | `python -m rewardbench.blindplay.scripted --script key-sweep --episodes 1 --episode-frame-budget 600 --out runs/blind-visual/demo-1`, then `python -m rewardbench.blindplay.replay runs/blind-visual/demo-1` | `reproduced: true`, 31 of 31 screenshots identical, referee ticks and episodes identical |
+| Wording check | `python -m rewardbench.blindplay.study_report check-wording` on `README.md` and `docs/RELEASE_NOTES_V1.0.0.md` | Only negated uses remain ("No claim of learning", "not evidence that a language model learned") |
+| Full suite | `python -m pytest tests -q -rs` | **2071 passed, 26 skipped, 0 failed**, about 35 minutes, 1 warning |
+
+Skipped (26): 11 are tests for other platforms or an optional package: `tests/blindplay/test_isolation.py` (8: POSIX paths, macOS Seatbelt cases, and one that needs a platform without a backend), `tests/blindplay/test_live_transport.py:1510` (POSIX file permissions) and `tests/blindplay/test_track_b_schema.py:214` (`jsonschema` is not installed). The other 15 are in `tests/test_colab_preflight.py` and skip because the Track B benchmark runner needs the POSIX-only `resource` module.
+The Windows isolation tests ran: they were not skipped.
+
+What failed first, and the fix: the first full run, on `e9ae1cd`, gave 2071 passed, 15 failed, 11 skipped. All 15 failures were in `tests/test_colab_preflight.py` and had one cause: `notebooks/run_m4_mock_benchmark.py` imports the POSIX-only `resource` module, which does not exist on Windows. Those tests now skip there, with a reason (commit `0cfa43b`; no behaviour changed). The README's commands themselves did not fail.
+
+Oddity: the pytest run printed its progress, the skip list and one warning (`PytestUnhandledThreadExceptionWarning` in `tests/core/test_operate.py::test_real_closed_stdout_pipe_does_not_fail_experiments`), but not the final one-line total. The counts above are from the progress characters of the log (2097 tests: 2071 `.` and 26 `s`, no `F` or `E`).
