@@ -91,7 +91,8 @@ class CapturingReferee(referee_mod.Referee):
                 ticks.extend(out)
                 remaining -= len(out)
                 self.captured.append({"kind": "tick", "png": self.screenshot(), "tick": out[-1]["tick"]})
-                if len(out) < chunk:       # stopped on a terminal tick
+                if len(out) < chunk or (stop_on_terminal and out[-1]["gameState"] != referee_mod.PLAYING):
+                    # the second test matters when the terminal tick is the last one of a chunk (always so with every=1)
                     break
             self.page_errors.extend(self.page.evaluate("() => window.__reactClock.takeErrors()"))
             return ticks

@@ -301,6 +301,17 @@ def test_a_missing_video_tool_is_said_before_the_long_work(tmp_path, monkeypatch
     assert shown.count("REFUSED: no playable video") == 2 and shown.count("pip install") == 2 and not (tmp_path / "o").exists()
 
 
+def test_a_refused_film_does_not_lose_the_report(tmp_path, monkeypatch):
+    def refuse(*a, **k):
+        raise RuntimeError("no film")
+
+    monkeypatch.setattr(footage, "render", refuse)
+    with pytest.raises(RuntimeError, match="no film"):
+        sr.write(tmp_path / "s", tmp_path / "o", {"text": "# Report\n", "verified": True}, video=True)
+    sums = (tmp_path / "o" / "SHA256SUMS.txt").read_bytes()
+    assert (tmp_path / "o" / "REPORT.md").exists() and b"REPORT.md" in sums and b"report.json" in sums and b"\r" not in sums
+
+
 def test_pictures_instead_of_a_video_are_announced(tmp_path, monkeypatch, capsys, no_imageio):
     monkeypatch.setattr(footage, "render", lambda *a, **k: {"frame_count": 388})
     assert footage.main(["s", "--out", str(tmp_path / "o")]) == 0

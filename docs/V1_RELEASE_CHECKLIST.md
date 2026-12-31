@@ -1,5 +1,7 @@
 # From M1 to the v1 release: checklist
 
+> **2026-12-30:** steps 1 to 8 are done and the study is used up. Open: the Console check and the off-machine copy (step 9), and steps 10 and 11.
+
 This approves nothing. Each owner step needs the owner's own decision at that moment. Commands are for PowerShell in the clean clone on the Windows PC.
 `SMOKE` is the folder of session `smoke-1`, `STUDY` the new folder of the study, `LEDGER` the live ledger file.
 

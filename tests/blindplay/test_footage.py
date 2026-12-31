@@ -101,6 +101,21 @@ def test_two_renders_have_identical_frames(recorded, tmp_path):
     assert a["frame_hashes"] == b["frame_hashes"] and a["frames_sha256"] == b["frames_sha256"]
 
 
+def test_a_flight_that_ends_exactly_on_a_filmed_frame(tmp_path):
+    root = tmp_path / "s"
+    with session_mod.Session(root, max_episodes=1, episode_frame_budget=8000,
+                             player_label="scripted:pytest-idle (NOT AI)", player_is_ai=False) as s:
+        s.handle({"tool": "observe"})
+        for _ in range(20):
+            if s.handle({"tool": "act", "keys": [], "frames": 120}).get("session_over"):
+                break
+    flight = json.loads((root / "episodes.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert flight["outcome"] == "crashed"
+    last_act = flight["frames"] % 120 or 120        # the crash comes this many frames into the last act
+    side = footage.render(root, tmp_path / "out", every=last_act)
+    assert side["capture_check"]["capture_pass_mismatches"] == []
+
+
 def test_episode_filter(recorded, tmp_path):
     full = footage.render(recorded, tmp_path / "full", every=10)
     one = footage.render(recorded, tmp_path / "one", every=10, episode=1)

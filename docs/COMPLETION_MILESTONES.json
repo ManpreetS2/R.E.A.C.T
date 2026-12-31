@@ -1,6 +1,6 @@
 {
   "project": "R.E.A.C.T. v1 — blind visual ApolloLander gameplay study",
-  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3",
+  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3; M4 to M8 updated 2026-12-30 after the study",
   "scoring": "A milestone counts only when its acceptance criterion is met and evidenced; 'earned' records partial credit already verified. No estimated points.",
   "milestones": [
     {
@@ -94,8 +94,8 @@
       "id": "M4",
       "title": "Protocol pre-registration",
       "weight": 5,
-      "earned": 0,
-      "status": "open",
+      "earned": 5,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M1",
@@ -103,60 +103,60 @@
         "M3"
       ],
       "criterion": "Commit + configuration hash recorded in PROJECT.md before the first study call",
-      "evidence": "Not started"
+      "evidence": "PROJECT.md, pre-registration record of 2026-12-28 (#99, main commit 4e3fb0f), made before the first study call; config_sha256 d3745453…048c"
     },
     {
       "id": "M5",
       "title": "Formal 10-episode blind-gameplay study",
       "weight": 15,
-      "earned": 0,
-      "status": "open",
+      "earned": 15,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M4"
       ],
       "criterion": "Session finished or stopped by a predeclared rule; all episodes reported",
-      "evidence": "Not authorized; cumulative cap $1.00, of which the ledger counts $0.1424772 ($0.106019 earlier, $0.0364582 for M1)"
+      "evidence": "docs/V1_STUDY_RESULT.md: session study-1, 2026-12-30, 84 of 150 calls, stopped by the predeclared rule for 10 replies in a row without a tool call; all 10 planned episodes reported (1 unfinished, 9 not started, no landing, no crash); $0.1885439 by the ledger, not yet compared with the Console"
     },
     {
       "id": "M6",
       "title": "Independent terminal-outcome and replay verification",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M5"
       ],
       "criterion": "Each study episode replayed in fresh Chromium reproducing every screenshot; referee outcomes agree with HUD",
-      "evidence": "Blocked by M5"
+      "evidence": "docs/V1_STUDY_RESULT.md: the whole session replayed in fresh Chromium, 103 of 103 screenshots identical. No study episode finished, so there was no terminal outcome to compare with the HUD"
     },
     {
       "id": "M7",
       "title": "Results and limitations",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M6"
       ],
       "criterion": "Chronological results with hashes; no learning claim unless supported; limitations section",
-      "evidence": "Blocked by M6",
+      "evidence": "docs/V1_STUDY_RESULT.md and docs/RESULTS_AND_LIMITATIONS.md; the owner's merge of the pull request that adds them is the review",
       "owner_review": true
     },
     {
       "id": "M8",
       "title": "Authentic demonstration footage",
       "weight": 5,
-      "earned": 0,
-      "status": "open",
+      "earned": 5,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M6"
       ],
       "criterion": "Footage rendered from the replayed referee record of the actual study",
-      "evidence": "Blocked by M6"
+      "evidence": "Film of the replayed study session, 1,846 frames, sha256 b450fefb…aea4 (docs/V1_STUDY_RESULT.md); kept by the owner, not in the repository"
     },
     {
       "id": "M9",

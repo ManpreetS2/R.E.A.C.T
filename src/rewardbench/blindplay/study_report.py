@@ -297,12 +297,14 @@ def write(session: Path, out: Path, made: dict[str, Any], *, video: bool) -> Non
     if video and not made["verified"]:
         raise ReportRefused("no video: it may only show a record whose replay and checks passed")
     out.mkdir(parents=True)     # an existing folder is never written into
-    if video:
-        footage.render(session, out / "video")
     (out / "REPORT.md").write_text(made["text"], encoding="utf-8")
     (out / "report.json").write_text(json.dumps({k: v for k, v in made.items() if k != "text"}, indent=2) + "\n", encoding="utf-8")
-    files = sorted(p for p in out.rglob("*") if p.is_file())
-    (out / "SHA256SUMS.txt").write_text("".join(f"{results._sha(p)}  {p.relative_to(out).as_posix()}\n" for p in files), encoding="utf-8")
+    try:
+        if video:
+            footage.render(session, out / "video")     # last: a refused film must not lose the report
+    finally:
+        files = sorted(p for p in out.rglob("*") if p.is_file())
+        (out / "SHA256SUMS.txt").write_text("".join(f"{results._sha(p)}  {p.relative_to(out).as_posix()}\n" for p in files), encoding="utf-8", newline="\n")
 
 
 def main(argv: list[str] | None = None) -> int:
