@@ -83,11 +83,9 @@
 
     const query = new URLSearchParams(location.search).get("file");
     if (query) {
-      // Flight files come only from the server that serves this page, so a crafted link cannot load one from another site.
-      const target = new URL(query, location.href);
-      const request = target.origin === location.origin ? fetch(new URL(target.pathname, location.origin))
-        : Promise.reject(new Error("The flight file must be on this server."));
-      request.then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} for ${query}`); return r.json(); })
+      // Always this page's own server, whatever the link says: a crafted link cannot load a file from another site.
+      const path = query.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+      fetch(`${location.origin}/${path}`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} for ${query}`); return r.json(); })
         .then(load).catch((error) => { el("drop").style.display = "flex"; el("drop").textContent = error.message; });
     } else {
       el("drop").style.display = "flex";
