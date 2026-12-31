@@ -113,6 +113,41 @@ def test_repeated_or_missing_episode_numbers_are_not_a_complete_study(tmp_path, 
     assert c["incomplete"] and any("episode numbers" in r for r in c["reasons"])
 
 
+LAST_TICK = {"score": 0, "fuel": 604.0, "altitude": -0.5, "gameState": 3}
+
+
+@pytest.mark.parametrize("change,named", [
+    ({}, None), ({"outcome": "landed_perfect"}, "outcome"), ({"outcome": None}, "outcome"), ({"frames": 901}, "frames"),
+    ({"native_score": 100}, "native_score"), ({"native_message": "THE EAGLE HAS LANDED"}, "native_message"),
+    ({"terminal_tick_state": {**LAST_TICK, "fuel": 1000}}, "terminal_tick_state"),
+])
+def test_a_receipt_that_contradicts_the_referee_log_is_reported(tmp_path, change, named):
+    root = _hand_built(tmp_path / "s")
+    log = [r for n in (1, 2) for r in _played(n, 900, "crashed")]
+    for r in log:
+        r.update(ticks=[LAST_TICK] if r["event"] == "act" else [])
+    _log(root, log)
+    receipt = {"outcome": "crashed", "frames": 900, "native_score": 0, "native_message": "m", "terminal_tick_state": LAST_TICK, "utc": "t"}
+    (root / "referee" / "episodes.jsonl").write_text("".join(
+        json.dumps({"episode": n, **receipt, **(change if n == 2 else {})}) + "\n" for n in (1, 2)), encoding="utf-8")
+    s = results.summarize(root)
+    assert s["integrity"]["ok"] is (named is None) and s["completeness"]["incomplete"] is (named is not None)
+    assert named is None or any(f"episode 2: {named}" in r for r in s["completeness"]["reasons"]), s["completeness"]["reasons"]
+
+
+def test_a_cost_that_differs_between_the_records_is_reported(tmp_path):
+    s = results.summarize(_hand_built(tmp_path / "s", charged_usd="0.000001"))
+    assert not s["integrity"]["ok"] and any("charged" in r for r in s["completeness"]["reasons"])
+
+
+def test_a_session_whose_player_is_unknown_is_not_complete(tmp_path):
+    root = _hand_built(tmp_path / "s", is_ai=True, transport_offline=False, ledger_mode="live", transport_reaches_provider=True)
+    path = root / "host_session.json"
+    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if k != "player_is_ai"}), encoding="utf-8")
+    s = results.summarize(root)
+    assert s["header"]["label"] == "player type unavailable" and s["completeness"]["incomplete"]
+
+
 def test_token_totals_come_from_the_gateway_transcript(tmp_path):
     cost = results.summarize(_hand_built(tmp_path / "s"))["cost"]
     assert (cost["model_calls"], cost["model_calls_with_usage"], cost["input_tokens"], cost["output_tokens"]) == (3, 2, 1500, 27)

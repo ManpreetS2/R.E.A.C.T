@@ -1,6 +1,6 @@
 > **Superseded in parts (Mission 019, 2026-11-05).** Current sources: `docs/BLIND_PLAY_PROTOCOL_V1_CANDIDATE.md` (the consolidated text), `PROJECT.md` §0.3 ("P1 v1 owner decisions — 2026-11-05") and `docs/MISSION_018_OWNER_AMENDMENTS.md`. The body below is kept as the historical record of that mission (apart from the Mission 018 credential-check updates and the baselines note before "Remaining limitations").
 >
-> Outdated in the body below: the status line "approves nothing" and every "Proposed" cell in the provisional-candidate table (model, effort, thinking `disabled`, platform, 1 episode / 30 calls, caps $0.50 / $1.00 are now owner-approved research settings with no execution authority); the closing "Owner decisions" list and the section "Owner decisions" (thinking, effort, smoke test versus pre-registered session, keyset, provider and caps, transport are decided as research settings; billing, the flag and the off-machine backup remain open owner-only actions, D15); Incompatibility 3's "would need that ordering amended" (decided: an excluded smoke test after any approved baselines, before pre-registration); the test counts (890/881); and the references to draft protocol sections as the governing text (the governing text is the candidate protocol). The credential-file row and limitation were already updated in Mission 018. Still true: the real endpoint is untested, `LIVE_CALLS_PERMITTED = False`, no key exists.
+> Outdated in the body below: the status line "approves nothing" and every "Proposed" cell in the provisional-candidate table (model, effort, thinking `disabled`, platform, 1 episode / 30 calls, caps $0.50 / $1.00 are now owner-approved research settings with no execution authority); the closing "Owner decisions" list and the section "Owner decisions" (thinking, effort, smoke test versus pre-registered session, keyset, provider and caps, transport are decided as research settings; billing, the flag and the off-machine backup remain open owner-only actions, D15); Incompatibility 3's "would need that ordering amended" (decided: an excluded smoke test after any approved baselines, before pre-registration); the test counts (890/881); and the references to draft protocol sections as the governing text (the governing text is the candidate protocol). The credential-file row and limitation were already updated in Mission 018. Still true: `LIVE_CALLS_PERMITTED = False`. Since 2026-12-26 the real endpoint has been used once, for the M1 technical test flight (`docs/M1_SMOKE_TEST_RESULT.md`), so the status line below is history.
 
 # Live transport preparation (Mission 015B)
 
@@ -49,7 +49,8 @@ ledger assumes worst case); the minimum credit purchase.
 **Estimated cost of the pilot** (an estimate, not a measurement): each call has about 4,800 tokens of images, 500 of tools and overhead,
 and up to about 4,000 of history, with thinking off and short replies. That is about $0.001 per call, so **about $0.03 for 30 calls**. The
 gateway's own reservations are higher, about $0.002 per call at that size, so about $0.06 is what it would plan for. Its absolute ceiling
-per call at the context limit is about $0.01. The $0.50 cap should not bind.
+per call at the context limit is about $0.01. The $0.50 cap should not bind. (Since 2026-12-26 the smoke test reserves a stricter bound, about
+$0.15 at most for 30 calls with short replies; see "What each paid call reserves".)
 
 ## Incompatibilities with the protocol
 
@@ -117,10 +118,27 @@ invalid reply; whether safety classifiers misfire on this task (`general_harms`,
 | 1 | `LIVE_CALLS_PERMITTED` True, in a reviewed commit | **Now.** Nothing else is even read |
 | 2 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` in the environment | Any is set |
 | 3 | Authorization file | Missing fields, extra fields, wrong types, unfilled `OWNER_` placeholders |
-| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, opening balance below $0.106019, checkout dirty or not at the authorized commit |
-| 5 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
-| 6 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
-| 7 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
+| 4 | Authorization content | Not the anthropic adapter, unsupported thinking, wrong configuration hash, any model but `claude-haiku-5-5` or any effort but `low`, any price below the list ([source](https://platform.claude.com/docs/en/about-claude/pricing), read 2026-12-26; both pinned in the code, so a recomputed hash does not help), not yet valid, expired, lasting over 7 days, prices checked over 7 days ago, caps above $0.50 / $1.00, more than 1 episode or 30 model calls (also with a recomputed hash), opening balance below $0.106019, checkout dirty or not at the authorized commit |
+| 5 | Windows | Any other system. A Mac passes only with the owner's exact, dated decision ([wording](#the-same-steps-on-a-mac)) in `PROJECT.md` at the authorized commit, and only for one episode and at most 30 calls |
+| 5b | Study only | See [the study](#the-one-study-session-m5). A smoke-test file never needs or gets this |
+| 6 | Credential file | Missing, a link, inside the repository, wrong format, or (Windows, **fail-closed allowlist since Mission 018**) owned by anyone but your account, SYSTEM or Administrators; or its access list names anyone other than your own SID, SYSTEM, Administrators and OWNER RIGHTS; or the ACL or your SID cannot be read. Its content is never echoed |
+| 7 | Live ledger | A mock ledger, missing the authorized opening balance, or not the newest state of the ledger used before |
+| 8 | A person at a real terminal (`live_session.py`) | Input is not a terminal, a higher Console total is not counted, or the exact sentence is not typed |
+
+**Then the key is checked for free.** One request to `/v1/messages/count_tokens` goes out after the sentence and before the approval is used. It
+generates nothing, and the [documentation](https://platform.claude.com/docs/en/build-with-claude/token-counting) calls it "free to use" (read on
+2026-12-26; it does not say that about listing models). It is sent once and logged in the ledger, without the key. If the key is refused or there
+is no clear answer within 30 seconds in all and 64 KB, nothing starts and the approval can still be used. It cannot show whether there is credit on the account. A key file older
+than a day only gets a warning with its age.
+
+**What each paid call reserves.** One token per byte sent, not counting the pictures' own bytes, 1,600 per picture (1,196 documented) and
+1,024 for what the provider adds (286 documented), all at the dearest input price (a one-hour cache write, twice the normal price), plus the full 2,048 output tokens. If that would
+pass $0.50 or $1.00, the call is not made. If the provider still reports more, the run stops at once (`charge_above_reservation`). If
+another model answers, it stops too (`model_mismatch`) and the whole reservation stays booked. It also stays booked, without a stop, when the
+reply says that it ran in the US only, which costs 1.1 times the list price and can be a [workspace's default](https://platform.claude.com/docs/en/manage-claude/data-residency). A normal
+episode keeps all 30 calls: with 300 characters of text per move the reservations grow from $0.0018 to $0.0076 a call, $0.15 for all 30 together,
+even if every call cost all of it. The protocol (section 6, Money) still describes the looser estimate, which now only decides the context limit
+and offline runs. **This needs a decision before the study.**
 
 After that, the gateway requires the transport to be bound to the exact configuration hash and to a live ledger. The transport re-checks the flag on every send and refuses unexpected request
 fields, any other model, and calls beyond the authorized number.
@@ -312,7 +330,31 @@ git status --short
 .\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session run --authorization "$env:USERPROFILE\.react-secrets\authorization.json" --credential "$env:USERPROFILE\.react-secrets\anthropic-smoke.key" --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl" --out runs\blind-visual\smoke-1
 ```
 
-It asks for the Console total (next section), then for the exact sentence it shows.
+First it checks, before any question and for free, that the player's sandbox and the game's browser start, that Python can recognise Anthropic's server, that `--out` is unused, that no other key is visible to the
+player's sandbox, and that this authorization was not used before. Then it asks for the Console total (next section), then for the exact sentence it
+shows. After that sentence one free request checks the key. A key that does not work ends in `REFUSED` and uses nothing up. Then the approval is used up, before the first paid call: the ledger records it, and so does a small file in your home folder,
+`.react-live-approval-<time>.used`. Keep that file. If either cannot be written, nothing starts. To stop halfway, press Ctrl+C once.
+
+How it ends (rehearsed on 2026-12-26 with a fake AI on the same computer, no money):
+
+| What you see | What it means |
+| --- | --- |
+| `REFUSED: ...` | It did not start and called nothing. Correct what the line says and run step 8 again |
+| `"stop_reason": "session_over"` or `"model_call_limit"` | A complete attempt |
+| `"provider_rejected_401"` | Anthropic refused the key after the free check had passed. Check it in the Console |
+| `"charge_above_reservation"` | Anthropic reported more than the program had calculated as the most possible. Report it before any other run |
+| `"model_mismatch"` | Another model answered. The most that call could have cost at Haiku 5.5 prices is booked. Check the real cost in the Console before anything else |
+| `"provider_rejected_402"` | No credit left on the account |
+| `"consecutive_provider_errors"` | Three failures in a row: a rate limit, an overload, or broken or missing answers |
+| `"budget_exhausted_session"` or `"budget_exhausted_cumulative"` | The next call could have passed $0.50, or $1.00 in total, so it was not made |
+| `"game_failure"` | The game broke, not the AI (rule 18) |
+| Any other `stop_reason` | A safety limit or check ended it. Report it as it is |
+| `STOPPED: ...` | The session broke off, for example by Ctrl+C. It says how much counts. A charge that is still `OPEN` counts at its worst case. The approval is used, even if it says nothing was spent |
+
+**Starting again.** Everything except `REFUSED` used up this attempt. The protocol (section 8) allows at most two smoke attempts. The second
+needs a recorded technical defect, a reviewed fix and its own approval. So do step 9 and report what happened. For a second attempt do steps 1 to 8
+again with `smoke-2` instead of `smoke-1` and a new authorization file, but **the same ledger file**. The command refuses a used authorization or output
+name.
 
 **9. Close down, whatever happened.** Delete the key in the Console, then:
 
@@ -323,6 +365,93 @@ git switch main
 
 Close the draft PR without merging. Keep the ledger, both notes and `runs\`. A day later, compare the Console with the ledger and correct any
 difference with `reconcile`. Report the result, good or bad.
+
+### The same steps on a Mac
+
+**Not decided. The protocol fixes Windows for the smoke test, the baselines and the study (section 3, D6). These steps may only be used after the
+owner has made this decision, dated, in `PROJECT.md`.** Until exactly this text, with a real date, is committed there and the live branch is
+made from that commit, `run` refuses on a Mac before any question and without using the approval. Proposed wording:
+
+> On YYYY-MM-DD, I change the platform for the M1 smoke test only: it may run on my Mac instead of the Windows PC (D6, protocol section 3). It
+> counts as one of the at most two attempts, and its cost counts toward the same $1.00. It stays excluded from all study results. The baselines
+> and the study stay on the Windows PC, and this change does not require recording the baselines again. If the Mac attempt passes, I may still
+> approve the second attempt on the Windows PC to check the Windows path, although no defect was fixed first (section 8). Everything else in my
+> M1 authorization stays the same.
+
+**What a Mac run shows:** the real API accepts our requests and key, the answers are understood, the game moves, and the ledger agrees with the
+Console. That code is the same on both systems. **What it does not show:** the Windows sandbox, key-file check, certificates and pictures with a
+real call. Screenshots differ slightly between the systems, so token counts and play are not comparable with Windows. Without the
+sentence about a second attempt, a passed Mac run would leave no allowed way to try Windows before the study.
+
+Do steps 1 to 9 above, in the same order and with the same rules, with these commands in Terminal. Keep the Mac plugged in and the lid open.
+
+**2. Get a clean copy.** `python3.11 --version` must answer. If not, install Python 3.11 from [python.org](https://www.python.org/downloads/macos/)
+and double-click `Install Certificates.command` in the folder `Python 3.11` in Applications. Python from uv or pyenv may not work in the sandbox.
+
+```bash
+cd ~
+git clone https://github.com/ManpreetS2/R.E.A.C.T react-m1
+cd react-m1
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev,analysis,blindplay]"
+.venv/bin/python -m playwright install chromium
+```
+
+**3. Check the failure list.** `caffeinate -i` keeps the Mac awake. The last line must start with `OK`; on a Mac **33** tests are listed.
+
+```bash
+caffeinate -i .venv/bin/python scripts/check_live_flag_tests.py
+```
+
+**4. Make the one-line commit.**
+
+```bash
+git switch -c live/smoke-1
+.venv/bin/python -c "from pathlib import Path; p = Path('src/rewardbench/blindplay/model_gateway.py'); b = p.read_bytes(); assert b.count(b'\nLIVE_CALLS_PERMITTED = False') == 1; p.write_bytes(b.replace(b'\nLIVE_CALLS_PERMITTED = False', b'\nLIVE_CALLS_PERMITTED = True'))"
+git --no-pager diff
+git commit -am "Open the live flag for the M1 smoke test (never merge)"
+git push -u origin live/smoke-1
+git rev-parse HEAD
+```
+
+**6. Store the key.** Billing and the workspace are the same as on Windows. The key stays invisible while you paste it; then press Enter.
+
+<!-- mac-key-steps -->
+```bash
+(umask 077; mkdir -p ~/.react-secrets; chmod 700 ~/.react-secrets)
+(umask 077; printf 'Paste the key, then press Enter: '; read -rs key; printf '%s' "$key" > ~/.react-secrets/anthropic-smoke.key; chmod 600 ~/.react-secrets/anthropic-smoke.key; printf '\n'; ls -l ~/.react-secrets/anthropic-smoke.key)
+```
+
+The last line must start with `-rw-------`. If the key file is already there, run only `chmod 700 ~/.react-secrets` and
+`chmod 600 ~/.react-secrets/anthropic-smoke.key`.
+
+**7. Write the authorization.** Use `nano`, not TextEdit, which changes the quotation marks. Save with Ctrl+O and Enter, leave with Ctrl+X.
+
+```bash
+.venv/bin/python -m rewardbench.blindplay.live_session template > ~/.react-secrets/authorization.json
+date -u +%Y-%m-%dT%H:%M:%SZ
+nano ~/.react-secrets/authorization.json
+```
+
+**8. Run the session.**
+
+```bash
+git switch live/smoke-1
+git rev-parse HEAD
+git status --short
+caffeinate -i .venv/bin/python -m rewardbench.blindplay.live_session run --authorization ~/.react-secrets/authorization.json --credential ~/.react-secrets/anthropic-smoke.key --ledger ~/.react-secrets/live-ledger.jsonl --out runs/blind-visual/smoke-1
+```
+
+**9. Close down.** Delete the key in the Console, then:
+
+```bash
+rm ~/.react-secrets/anthropic-smoke.key
+git switch main
+```
+
+**One ledger, two computers.** The Mac's ledger and used-approval files are not on the Windows PC, so the PC cannot know what the Mac spent. A new
+ledger there starts at `$0.106019`. At its Console question type the real total and count the difference. The Console page can lag by a day, so
+wait a day after the Mac run, and compare with the Mac's ledger. Never use one approval on both computers.
 
 ### Which Console figure to type
 
@@ -366,6 +495,119 @@ The settled charge is $0.0032, so the open one really cost $0.0012:
 
 It asks you to type `SET 3f9c0a71be5d42e86a10c7d4 TO $0.0012`. The old entry stays in the ledger's history. If the Console shows only whole cents,
 round up.
+
+## The one study session (M5)
+
+**Closed. Nothing here approves the study.** A smoke-test file keeps its limits (1 episode, 30 calls, $0.50). The study has its own file format
+and also needs all of this, or `run` refuses before it reads the key:
+
+* The file names the study and has exactly 10 episodes and 150 calls.
+* Windows. The Mac decision does not count here.
+* `PROJECT.md` at the authorized commit holds the decision below with a real date, and the pre-registration names the study's configuration hash
+  and the smoke test's configuration hash and commit.
+* The pre-registration also names the study's code, in the line `| Code of the study (git commit) | ... |` that the pre-registration tool prints. Copy
+  that commit into `preregistered_commit`. Between it and the authorized commit only `PROJECT.md` and the one line `LIVE_CALLS_PERMITTED = False`
+  may differ. If git cannot compare them, `run` refuses.
+* The authorized commit is the flag commit of step 4 above: its one parent is a commit of `main`, it changes only that line, and nothing is merged into its
+  branch. The pre-registered commit must be an earlier commit of `main`. `run` reads the history from `origin/main` as this computer last fetched it, so
+  the normal, complete `git clone` of step 2 is needed. A clone made with `--depth`, one with a changed history, or one without `origin/main` is refused.
+* After the commit of `main` that added the pre-registration, `PROJECT.md` may only gain the dated study decision below, up to the newest `main` this
+  computer knows. Any other change, also a withdrawal or a second record, makes `run` refuse. So write every other decision, such as the one about the flag commit's red CI, before the record or together with
+  it. If something has to change later, pre-register again from the new commit.
+* If the decision is added after the record, paste **only its paragraph**, with an empty line before and after it: no heading and no other words. Even a
+  heading counts as a change.
+* Before the first question, `run` prints this computer's runtime image, OS build and browser, under the record's own names. Compare them with the
+  record and stop with Ctrl+C if one differs. The code does not compare them for you and does not refuse another browser.
+* `--smoke-session` points to the smoke test's own records. They must be intact, from the real provider and from the commit named in the file, and
+  a tool call must have moved the game. The configuration is compared field by field: only episodes, calls and the session cap may differ.
+  These checks protect against mistakes, such as the wrong folder. They cannot detect someone who edits the records on purpose and makes the hashes
+  right again. Whether the smoke test *passed*, which includes comparing its cost with the Console, is something the code cannot check: your dated
+  decision below states it.
+* The same ledger holds that smoke test and has no open charge. The session cap is exactly what is left of the $1.00. If you count more money at
+  the Console question, the cap is wrong and `run` stops, unused: pre-register and authorize the new figure.
+
+**There is one study, and its first model call uses it up.** Before that call is sent, the ledger reserves its worst cost on disk. From that entry
+on, every later start is refused for good, also after a crash, a rejected first call (401, 429) or with a new approval, and so is a new smoke
+test. There is no resume. A file in your home folder (`.react-live-study.used`) repeats this, so an older copy of the ledger cannot forget it.
+
+**A start that breaks before its first call does not use the study up,** because no answer of the model can exist yet. Examples: the sandbox or the
+game does not start, you press Ctrl+C, or a file cannot be written. The ledger, whose entries are chained by hashes, must prove that no call was reserved.
+
+| When it stops | Study | Approval file |
+| --- | --- | --- |
+| Before "this approval is used" is recorded, for example a refused key or a wrong sentence | unused | can still be used |
+| After that, before the first reserved call | unused, and the start is recorded in the ledger | **spent: write a new one**, and give `--out` a new name |
+| After the first reserved call | **used for good** | spent |
+
+Every start is listed by `reconcile --ledger FILE`, with the reason if one could be recorded, and belongs in the study's report. The report tool does
+not add it: a person copies it from there. Only one start can run at a time. If the message says that the ledger cannot be read, nothing can start
+until it can.
+
+Proposed wording for `PROJECT.md`:
+
+> On YYYY-MM-DD, I approve the one study session of blind-play protocol P1 v1 (M5): one session on the Windows PC, 10 episodes, at most 150
+> model calls, and a session cap equal to what is left of the $1.00 cumulative cap. The smoke test passed, including my check of its cost in
+> the Console, and the pre-registration record of section 14 is in this file. The study is used up when its first model call is reserved in
+> the ledger. If it ends early after that, it is reported as it is, and it is not repeated or resumed. A start that breaks before that has
+> seen no answer of the model. It is reported too, and may be started again with a new approval file.
+
+**Steps 2 to 5 for the study** are the same, with three differences. In step 2, make a new clone (`react-study`) after the record and the decision are on
+`main`; do not use `--depth`. In step 4, name the branch `live/study-1`. In step 5, the reviewer also confirms on GitHub that the commit that added the
+record is on `main`, names it in the approval, and reads what `PROJECT.md` gained after it. The code finds that commit by itself but cannot know whether this
+computer's `origin/main` is really GitHub's. Until the study is over, `main` changes only through pull requests, never by
+a direct push. Right before `run`, fetch the newest `main`, so that a withdrawal made in the meantime is seen:
+
+```powershell
+git fetch origin
+```
+
+This prints the file to review and fill in, with the hashes and the exact cap. It sends nothing:
+
+```powershell
+.\.venv\Scripts\python.exe -m rewardbench.blindplay.live_session template --study --smoke-session SMOKE_FOLDER --ledger "$env:USERPROFILE\.react-secrets\live-ledger.jsonl"
+```
+
+`run` is the smoke test's command plus `--smoke-session SMOKE_FOLDER`. Its sentence is `START THE ONLY STUDY SESSION AND SPEND UP TO … USD ON claude-haiku-5-5`.
+
+### Will 150 calls fit?
+
+Simulated on 2026-12-27 with a mock server, the real gateway and the strict reservation. The smoke test is assumed to have cost $0.03, so the cap is $0.863981.
+"Likely" assumes about 3 bytes per token and 1,196 tokens per picture. "Pessimistic" bills the protocol's estimate and the full 2,048 output tokens every time.
+"Every call at its reservation" bills the strict upper bound each time, which should not happen; its
+stops below 80 calls come from the 90,000-token check on what the provider reports.
+
+| Each reply | Likely | Pessimistic | Every call at its reservation |
+| --- | --- | --- | --- |
+| 1 action, no text | 150 calls, $0.29 | 150 calls, $0.46 | money ends it at call 103 |
+| 1 action, 300 characters | 150 calls, $0.42 | 150 calls, $0.62 | money ends it at call 85 |
+| 1 action, 1,000 characters | context limit after 123 calls, $0.49 | money ends it at call 118, $0.67 | 53 calls |
+| 2 actions, 300 characters | 150 calls, $0.60 | money ends it at call 135, $0.68 | 61 calls |
+| 4 actions, 300 characters | context limit after 103 calls, $0.48 | the same, $0.60 | 36 calls |
+| 8 actions, 300 characters | context limit after 57 calls, $0.27 | the same, $0.33 | 21 calls |
+
+* The highest reservation is $0.14 for one action and 300 characters, and up to $0.26 with more. It jumps from about $0.02 when a request passes 100,000 bytes, because the
+  strict count then assumes the higher price. So up to that much of the money can stay unused at the end.
+* Requests stay under 2 MB (limit 20 MB). At most about 510 game requests were used (limit 1,000), so that limit should not matter.
+* No limit was changed, and none may be: see below.
+
+### Estimate from the real smoke test (M1, 2026-12-26)
+
+**An estimate from one unfinished flight, not a result.** M1 made 30 calls with 51 actions, 1,165 frames, 335,002 input and 5,916 output tokens for
+$0.0364582. $0.8575228 is left, so that would be the study's session cap. The owner read "About 4 cents" in the Console on 2026-12-27, which fits the ledger.
+
+| Question | Estimate |
+| --- | --- |
+| What stops the study first | **The 150 calls.** At M1's pace that is about 5,800 frames in all |
+| Flights finished, of 10 | **About 3 (2 to 4).** The baselines crashed after 1,283 to 1,968 frames, which is 33 to 51 calls at M1's 39 frames per call. If the model stays in the air longer, fewer |
+| Calls needed for all 10 | About 330 to 510 |
+| Cost of 150 calls | **About $0.55** (M1's input grew by about 410 tokens per call). The simulation repeats M1's first 30 calls within 3% |
+| Money limit | Not reached, but close: the last call reserves about $0.20 on top of the $0.54 already spent |
+| Context limit (90,000 estimated) | Second closest: 59,000 to 85,000 at call 150 with 100 to 400 characters of text per reply. With 500 it ends the study at call 143, with 800 at call 110 |
+| Game requests | About 250 of 1,000 |
+
+**Consequence.** The study will most likely be reported as cut short, for example "x landings / 3 finished flights, 10 planned". Protocol section 8 forbids
+changing the prompt, keys, effort, thinking or budgets because of how the model played, so this is not a reason to change them. The owner can run
+the study as accepted, or not run it. Raising a limit now would be a change of the protocol after seeing the model play.
 
 ## Scripted baselines and `--max-requests` (Mission 018)
 

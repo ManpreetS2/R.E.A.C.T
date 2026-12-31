@@ -10,9 +10,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -102,7 +104,17 @@ def _gateway_chain(host: dict[str, Any] | None, records: list[dict[str, Any]] | 
         return {**chain, "valid": False, "note": "tip differs from host manifest"}
     if chain.get("valid") and expected not in (UNAVAILABLE, len(records)):
         return {**chain, "valid": False, "note": f"{len(records)} records, but the host manifest says {expected}"}
+    charged = _get(host, "gateway_session", "charged_usd")
+    if chain.get("valid") and charged != UNAVAILABLE and not _same_amount(charged, chain.get("charged_usd")):
+        return {**chain, "valid": False, "note": f"charged {chain.get('charged_usd')} USD, but the host manifest says {charged}"}
     return chain
+
+
+def _same_amount(a: Any, b: Any) -> bool:
+    try:
+        return Decimal(str(a)) == Decimal(str(b))
+    except ArithmeticError:
+        return False
 
 
 def _condition(root: Path) -> dict[str, Any]:
@@ -168,6 +180,26 @@ def _ended(referee_log: list[dict[str, Any]] | None) -> dict[int, dict[str, Any]
     return out
 
 
+def _contradictions(episodes: list[dict[str, Any]] | None, referee_log: list[dict[str, Any]] | None) -> list[str]:
+    """Where an episode's receipt says something else than the referee's own log of that episode. A value that the receipt or
+    the log lacks is shown as unavailable elsewhere; only the outcome must always be there."""
+    found = []
+    logged = {r["episode"]: r for r in referee_log or [] if isinstance(r.get("episode"), int) and _get(r, "terminal", "outcome") != UNAVAILABLE}
+    for e in episodes or []:
+        r = logged.get(e["episode"]) if isinstance(e.get("episode"), int) else None
+        if r is None:
+            continue
+        last = r["ticks"][-1] if isinstance(r.get("ticks"), list) and r["ticks"] else None
+        for name, value in (("outcome", _get(r, "terminal", "outcome")), ("frames", _get(r, "episode_frame_after")),
+                            ("native_message", _get(r, "terminal", "message")), ("native_score", _get(last, "score")),
+                            ("terminal_tick_state", UNAVAILABLE if last is None else last)):
+            if value == UNAVAILABLE or name != "outcome" and _get(e, name) == UNAVAILABLE or _get(e, name) == value:
+                continue
+            found.append(f"episode {e['episode']}: {name} in episodes.jsonl is not what referee.jsonl recorded"
+                         + (f" ({_get(e, name)!r}, not {value!r})" if name != "terminal_tick_state" else ""))
+    return found
+
+
 def _unfinished(referee_log: list[dict[str, Any]] | None, rows: list[dict[str, Any]]) -> dict[str, int] | None:
     """The episode that was being played when the session ended, if any. It has no outcome and is not in the table."""
     started = [r for r in referee_log or [] if isinstance(r.get("episode"), int)]
@@ -175,6 +207,14 @@ def _unfinished(referee_log: list[dict[str, Any]] | None, rows: list[dict[str, A
     if last <= max((r["episode"] for r in rows if isinstance(r["episode"], int)), default=0) or last in _ended(referee_log):
         return None
     return {"episode": last, "frames_played": max((r.get("episode_frame_after", 0) for r in started if r["episode"] == last), default=0)}
+
+
+def public_label(label: Any) -> Any:
+    """The recorded player label without the name of the person who authorized the session. For anything that may be published."""
+    found = re.match(r"(.*?)[\s,;(]*\bauthori[sz]ed\s+by\b", label, re.IGNORECASE | re.DOTALL) if isinstance(label, str) else None
+    if not found:
+        return label
+    return found[1] + ")" * max(0, found[1].count("(") - found[1].count(")"))
 
 
 def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
@@ -234,6 +274,8 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
     exit_code = _get(host, "player_exit_code")
     if conflict:
         why.append(f"condition CONFLICT: recorded {header['condition_recorded']!r} (max_requests={cm}) vs session max_requests={header['max_requests']}")
+    if kind == "unknown":
+        why.append("the records do not say clearly who played")
     if planned == UNAVAILABLE:
         why.append("planned episode count unavailable")
     elif len(rows) < planned:
@@ -343,6 +385,7 @@ def summarize(session_dir: Path, *, run_replay: bool = False) -> dict[str, Any]:
                                                 if records is not None and not errors and isinstance(count, int) and len(records) < count],
         "host_and_referee_screenshot_hashes_agree": [] if host_vs_referee is True else [
             "host_transcript.jsonl and referee/player_transcript.jsonl do not record the same screenshots"],
+        "receipts_agree_with_referee_log": _contradictions(episodes, referee_log),
         "gateway_chain_valid": [f"gateway transcript is not usable: {chain.get('note') or chain}"] if chain_bad else [],
     }
     why += [fault for found in faults.values() for fault in found]

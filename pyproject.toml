@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rewardbench"
-version = "0.1.0"
+version = "1.0.0"
 description = "In-context reward-driven LLM adaptation benchmark. Compares how models adapt from numerical rewards without weight updates."
 requires-python = ">=3.11"
 dependencies = [
@@ -13,17 +13,17 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0",
+    "pytest>=9.2.0",
 ]
 analysis = [
     "numpy>=1.26",
-    "scipy>=1.11",
-    "matplotlib>=3.8",
+    "scipy>=1.17.1",
+    "matplotlib>=3.11.2",
 ]
 environments = [
     "gymnasium[box2d]>=1.4.0",
     "numpy>=1.26",
-    "imageio>=2.34",
+    "imageio>=2.39.0",
     "imageio-ffmpeg>=0.8.2",
 ]
 blindplay = [

@@ -12,9 +12,12 @@ import http.client
 import importlib.util
 import io
 import json
+import os
 import re
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import zlib
@@ -33,6 +36,9 @@ FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE-not-a-real-key"
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
 COMMIT = "a" * 40
 CLEAN = lambda: {"commit": COMMIT, "dirty": False}  # noqa: E731
+CHECK_BROWSER = getattr(live_session, "check_browser", None)
+CHECK_SANDBOX = getattr(live_session, "check_sandbox", None)
+REAL_PLATFORM = getattr(lt, "_platform", lambda: sys.platform)      # before conftest.py replaces them for the other tests
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +64,7 @@ def loopback_only(monkeypatch):
 
 def message(content, stop="tool_use", usage=None, model="claude-haiku-5-5", **extra):
     return {"id": "msg_1", "type": "message", "role": "assistant", "model": model, "content": content, "stop_reason": stop,
-            "usage": usage or {"input_tokens": 5000, "output_tokens": 50}, **extra}
+            "usage": usage or {"input_tokens": 2500, "output_tokens": 50}, **extra}
 
 
 def tool_use(call_id="toolu_1", keys=("ArrowUp",), frames=30, name="act"):
@@ -66,16 +72,33 @@ def tool_use(call_id="toolu_1", keys=("ArrowUp",), frames=30, name="act"):
 
 
 class MockApi:
-    """A real HTTP server on loopback that answers from a script: (status, headers, body-or-bytes), or a callable."""
+    """A real HTTP server on loopback that answers from a script: (status, headers, body-or-bytes), or a callable.
+    ``check`` is the answer to the free key check, which is kept apart from the paid requests."""
 
-    def __init__(self, script):
+    def __init__(self, script, check=(200, {"input_tokens": 9})):
         self.script = list(script)
         self.requests = []
+        self.checks = []
+        self.check = check
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["content-length"]))
+                if self.path == "/v1/messages/count_tokens":
+                    outer.checks.append({"headers": {k.lower(): v for k, v in self.headers.items()}, "body": json.loads(body)})
+                    if callable(outer.check):
+                        outer.check(self.wfile)
+                        return      # the connection just closes
+                    data = outer.check[1] if isinstance(outer.check[1], bytes) else json.dumps(outer.check[1]).encode()
+                    self.send_response(outer.check[0])
+                    self.send_header("content-length", str(len(data)))
+                    self.end_headers()
+                    try:
+                        self.wfile.write(data)
+                    except OSError:
+                        pass
+                    return
                 outer.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": json.loads(body)})
                 item = outer.script.pop(0) if outer.script else (200, {}, message([{"type": "text", "text": "done"}], "end_turn"))
                 if callable(item):
@@ -851,7 +874,7 @@ def test_session_runs_until_budget_and_never_overspends(owner, api, live_flag):
     settings["config_sha256"] = lt.build_config({k: settings[k] for k in lt.PILOT_CANDIDATE}).sha256()
     owner["authorization"].write_text(json.dumps(settings), encoding="utf-8")
     counter = iter(range(1000))
-    server = api([lambda: (200, {}, message([tool_use(f"c{next(counter)}")], usage={"input_tokens": 6000, "output_tokens": 500})) for _ in range(40)])
+    server = api([lambda: (200, {}, message([tool_use(f"c{next(counter)}")], usage={"input_tokens": 3000, "output_tokens": 500})) for _ in range(40)])
     session, gateway, game, _ = build(owner, server)
     with pytest.raises(mg.GatewayStopped):
         for _ in range(40):
@@ -894,6 +917,8 @@ def _screen_only_host(monkeypatch, game):
     """The real host broker and the real player loop, with a fake referee and no sandbox, so this runs on every platform."""
     monkeypatch.setattr(host_mod.isolation, "supported", lambda: None)
     monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: [])
+    monkeypatch.setattr(live_session, "check_browser", lambda: None, raising=False)
+    monkeypatch.setattr(live_session, "check_sandbox", lambda: None, raising=False)
 
     def run(self):
         self.started = "test"
@@ -928,8 +953,8 @@ def test_the_audit_of_a_clean_live_session_agrees_with_a_ledger_that_opened_with
     assert report["gateway"]["stop_reason"] == "model_call_limit" and len(server.requests) == 30
     audit = report["audit"]
     assert audit["ledger_matches_transcript"] is True
-    assert Decimal(audit["session_charged_usd"]) == Decimal(report["gateway"]["charged_usd"]) == 30 * Decimal("0.000525")
-    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + 30 * Decimal("0.000525")
+    assert Decimal(audit["session_charged_usd"]) == Decimal(report["gateway"]["charged_usd"]) == 30 * Decimal("0.000275")
+    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + 30 * Decimal("0.000275")
     # a second session in the same ledger is compared with its own charges, not with everything spent so far
     _, second = _rehearse(owner, api([(200, {}, message([tool_use("d0")])), (401, {}, api_error("authentication_error", "x"))]),
                           monkeypatch, tmp_path / "second")
@@ -952,7 +977,7 @@ def test_the_audit_works_after_a_crash_cut_the_last_transcript_line(owner, api, 
     audit = offline_demo.audit_session(tmp_path / "s", owner["ledger"])
     assert audit["ledger_matches_transcript"] is False, "an unsettled session is never reported as matching"
     assert audit["unreadable_transcript_lines"] == 1 and len(audit["ledger_open_reservations"]) == 1
-    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + Decimal("0.000525") + Decimal("0.01")
+    assert Decimal(audit["ledger_committed_usd"]) == Decimal("0.106019") + Decimal("0.000275") + Decimal("0.01")
 
 
 @pytest.mark.parametrize("damage", ["open charge", "unreadable line"])
@@ -1199,3 +1224,746 @@ def test_a_damaged_ledger_is_refused_by_the_command_without_a_traceback(monkeypa
     monkeypatch.setattr(lt, "open_gate", lambda **kwargs: (_ for _ in ()).throw(sl.LedgerCorrupt("line 2 is damaged")))
     assert live_session.main(["run", "--authorization", "a", "--credential", "c", "--ledger", "l", "--out", str(tmp_path / "o")]) == 3
     assert "line 2 is damaged" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- M1 rehearsal: every way the owner's command can end early
+SENTENCE = "SPEND UP TO 0.50 USD ON claude-haiku-5-5\n"
+
+
+def _command(owner, monkeypatch, out, *, script=(), api=None, typed="0\n" + SENTENCE, approved=None):
+    """The owner's ``run`` command with their own files, a mock API and no sandbox. Returns the exit code and the API."""
+    server = api(script)
+    if approved is not None:
+        owner["authorization"].write_text(json.dumps(authorization(approved_utc=approved)), encoding="utf-8")
+    real = lt.open_gate
+    monkeypatch.setattr(lt, "open_gate", lambda **paths: real(**paths, connection_factory=server.connection, state=CLEAN, now=lambda: NOW))
+    monkeypatch.setattr(live_session.sys, "stdin", Terminal(typed))
+    try:
+        code = live_session.main(["run", "--authorization", str(owner["authorization"]), "--credential", str(owner["credential"]),
+                                  "--ledger", str(owner["ledger"]), "--out", str(out)])
+    finally:
+        monkeypatch.setattr(lt, "open_gate", real)
+    return code, server
+
+
+def _refused_before_the_questions(capsys, code, server, why):
+    shown = capsys.readouterr()
+    assert code == 3 and server.requests == [] and why in shown.err and "Console" not in shown.out, shown
+
+
+def test_a_used_output_folder_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    (tmp_path / "smoke-1").mkdir()
+    (tmp_path / "smoke-1" / "host_session.json").write_text("{}", encoding="utf-8")
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    _refused_before_the_questions(capsys, code, server, "already holds records")
+
+
+def test_a_credential_the_sandbox_could_read_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(host_mod.isolation, "exposed_user_environment_secrets", lambda: ["OPENAI_API_KEY"])
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "OPENAI_API_KEY")
+
+
+def test_a_missing_browser_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    from rewardbench.blindplay import referee
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_browser", CHECK_BROWSER)
+    monkeypatch.setattr(referee.Referee, "start", lambda self: (_ for _ in ()).throw(RuntimeError("Executable doesn't exist")))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "playwright install chromium")
+
+
+def test_one_authorization_allows_one_attempt(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """Protocol: a separate approval for every attempt."""
+    _screen_only_host(monkeypatch, Game())
+    rejected = [(401, {}, api_error("authentication_error", "x"))]
+    before = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc))
+    assert _command(owner, monkeypatch, tmp_path / "smoke-1", api=api, script=rejected, approved=before)[0] == 0
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+    after = datetime.now(timezone.utc)
+    monkeypatch.setitem(globals(), "NOW", after + timedelta(seconds=1))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api, script=rejected, approved=after.isoformat())
+    assert code == 0 and len(server.requests) == 1, "a fresh approval starts again with the same ledger"
+
+
+@pytest.mark.parametrize("broken", [KeyboardInterrupt(), RuntimeError(f"referee closed its output {FAKE_KEY}")])
+def test_a_session_that_breaks_off_says_what_counts_and_what_to_do(owner, api, live_flag, monkeypatch, tmp_path, capsys, broken):
+    _screen_only_host(monkeypatch, Game())
+
+    def send(self, wire):
+        raise broken
+
+    if isinstance(broken, KeyboardInterrupt):
+        monkeypatch.setattr(mg.VisionGateway, "_send", send)      # Ctrl+C while waiting for an answer
+    else:
+        monkeypatch.setattr(host_mod.Host, "run", lambda self: (_ for _ in ()).throw(broken))
+    code, _ = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 4 and "STOPPED" in shown and type(broken).__name__ in shown and str(tmp_path / "smoke-1") in shown
+    assert "Counted in total" in shown and "new approval" in shown and FAKE_KEY not in shown
+    during_a_call = isinstance(broken, KeyboardInterrupt)
+    assert ("1 charge is still open" in shown) is ("reconcile" in shown) is during_a_call
+    assert ("nothing was spent" in shown) is not during_a_call
+
+
+# ---------------------------------------------------------------- one approval pays for one attempt, whatever happens
+_ONE_START = """
+import io, sys, time
+from pathlib import Path
+sys.path[:0] = [{tests!r}, {src!r}]
+import pytest
+import test_live_transport as t
+base, name, other = Path({base!r}), sys.argv[1], sys.argv[2]
+patch = pytest.MonkeyPatch()
+patch.setattr(t.mg, "LIVE_CALLS_PERMITTED", True)
+patch.setattr(t.lt, "_home_note", lambda: base / "home-note.json")
+patch.setattr(t.lt, "_platform", lambda: "win32")
+t._screen_only_host(patch, t.Game())
+servers = []
+
+class BothAtTheLastQuestion(t.Terminal):
+    def readline(self, *args):
+        line = super().readline(*args)
+        if line == t.SENTENCE:      # both starts have passed every earlier check before either goes on
+            (base / (name + ".ready")).touch()
+            deadline = time.monotonic() + 60
+            while not (base / (other + ".ready")).exists():
+                assert time.monotonic() < deadline, "the other start never got here"
+                time.sleep(0.005)
+        return line
+
+def api(script):
+    servers.append(t.MockApi(script))
+    return servers[0]
+
+t.Terminal = BothAtTheLastQuestion
+owner = {{"credential": base / "anthropic.key", "authorization": base / "authorization.json", "ledger": base / "live_ledger.jsonl"}}
+code, server = t._command(owner, patch, base / name, api=api, script=[(401, {{}}, t.api_error("authentication_error", "x"))])
+print("CALLS", len(server.requests))
+sys.exit(code)
+"""
+
+
+def test_two_starts_at_once_with_one_approval_make_one_attempt(owner, live_flag, tmp_path, private_home_note):
+    """Two real processes: both pass every check and both get the typed sentence at the same moment."""
+    gate(owner)     # the ledger exists already, as it does for a second attempt
+    (tmp_path / "home-note.json").write_bytes(private_home_note.read_bytes())
+    script = _ONE_START.format(tests=str(Path(__file__).parent), src=str(PACKAGE.parents[1]), base=str(tmp_path))
+    starts = [subprocess.Popen([sys.executable, "-c", script, *names], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+              for names in (("first", "second"), ("second", "first"))]
+    ended = [(p.communicate(timeout=120), p.returncode) for p in starts]
+    assert sorted(code for _, code in ended) == [0, 3], ended
+    assert sum(int(re.search(r"CALLS (\d+)", out)[1]) for (out, _), _ in ended) == 1
+    assert "already been used" in next(err for (_, err), code in ended if code == 3)
+
+
+SPELLINGS = ["console-total", "Console-Total", "console-total/", "x/../console-total", "console/total", "console-total/new/.."]
+
+
+@pytest.mark.parametrize("spelled", SPELLINGS)
+def test_no_output_path_hides_a_used_approval(owner, api, live_flag, monkeypatch, tmp_path, capsys, spelled):
+    _screen_only_host(monkeypatch, Game())
+    rejected = [(401, {}, api_error("authentication_error", "x"))]
+    (tmp_path / "x").mkdir()
+    out = f"{tmp_path}/{spelled}"
+    code, server = _command(owner, monkeypatch, out, api=api, script=rejected)
+    assert code == 0 and len(server.requests) == 1, capsys.readouterr()
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api, script=rejected)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_a_link_as_output_path_hides_no_charge(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    (tmp_path / "console-total").mkdir()
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / "console-total", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make links")
+    assert _command(owner, monkeypatch, tmp_path / "link", api=api, script=[(401, {}, api_error("authentication_error", "x"))])[0] == 0
+    capsys.readouterr()
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_a_charge_is_found_even_without_a_claim_and_under_any_session_name(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    gate(owner).ledger.reserve(session="console-total", call=1, worst_case="0.01", session_cap="0.50", cumulative_cap="1.00")
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_money_counted_from_the_console_is_not_an_attempt(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    assert _command(owner, monkeypatch, tmp_path / "o", api=api, typed="0.05\nCOUNT $0.05\nno\n")[0] == 3
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api, typed="0.05\n" + SENTENCE)
+    assert code == 0 and server.requests, capsys.readouterr()
+
+
+def test_ctrl_c_before_the_first_charge_uses_up_the_approval(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    run = host_mod.Host.run
+    monkeypatch.setattr(host_mod.Host, "run", lambda self: (_ for _ in ()).throw(KeyboardInterrupt()))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 4 and server.requests == [] and "nothing was spent" in shown and "new approval" in shown
+    monkeypatch.setattr(host_mod.Host, "run", run)
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-2", api=api)
+    _refused_before_the_questions(capsys, code, server, "already been used")
+
+
+def test_ctrl_c_at_the_questions_leaves_the_approval_unused(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    _screen_only_host(monkeypatch, Game())
+    human = live_session.require_human
+    monkeypatch.setattr(live_session, "require_human", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    assert code == 3 and server.requests == [] and "can still be used" in capsys.readouterr().err
+    monkeypatch.setattr(live_session, "require_human", human)
+    assert _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)[0] == 0
+
+
+@pytest.mark.parametrize("broken", ["ledger", "claim", "marker", "note"])
+def test_an_approval_that_cannot_be_claimed_starts_nothing(owner, api, live_flag, monkeypatch, tmp_path, capsys, broken):
+    _screen_only_host(monkeypatch, Game())
+    human, append, note = live_session.require_human, sl.SpendLedger._write_line, lt._write_ledger_note
+
+    def confirmed(*args, **kwargs):
+        human(*args, **kwargs)
+        if broken == "ledger":
+            monkeypatch.setattr(sl.SpendLedger, "_write_line", lambda *a, **k: (_ for _ in ()).throw(PermissionError("read-only")))
+        elif broken == "claim":
+            monkeypatch.setattr(sl.SpendLedger, "claim", lambda *a, **k: (_ for _ in ()).throw(PermissionError("read-only")))
+        elif broken == "marker":
+            marker = lt._home_note().parent
+            monkeypatch.setattr(lt, "_home_note", lambda: marker / "missing" / "note.json")
+        else:
+            monkeypatch.setattr(lt, "_write_ledger_note", lambda *a: (_ for _ in ()).throw(lt.LiveGateRefused("cannot write the note")))
+
+    monkeypatch.setattr(live_session, "require_human", confirmed)
+    code, server = _command(owner, monkeypatch, tmp_path / "smoke-1", api=api)
+    shown = capsys.readouterr().err
+    assert code == 3 and server.requests == [] and "REFUSED" in shown and not (tmp_path / "smoke-1").exists()
+    assert "could not be read or written" in shown if broken == "ledger" else "cannot" in shown
+    assert len(server.checks) == (0 if broken in ("ledger", "note") else 1), "a check that cannot be logged is not sent"
+
+
+def test_a_copy_of_the_ledger_does_not_renew_an_approval(owner, live_flag):
+    first = gate(owner)
+    lt.claim_approval(first, "smoke-1")
+    records = [json.loads(x) for x in owner["ledger"].read_text(encoding="utf-8").splitlines()]
+    assert [r["session"] for r in records if r["event"] == "approval_used"] == ["smoke-1"]
+    fresh = sl.SpendLedger(owner["ledger"].with_name("copy.jsonl"), mode=sl.MODE_LIVE)
+    other = lt.LiveSession(first.authorization, first.config, first.adapter, first.transport, fresh)
+    with pytest.raises(lt.LiveGateRefused, match="already been used"):
+        lt.claim_approval(other, "smoke-2")
+
+
+# ---------------------------------------------------------------- Mac rehearsal: what would only have failed after the approval was used
+def test_a_sandbox_that_cannot_be_built_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """For example a Python from uv or pyenv on a Mac, whose interpreter links a relative library."""
+    from rewardbench.blindplay import runtime_image
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_sandbox", CHECK_SANDBOX)
+    monkeypatch.setattr(runtime_image, "build", lambda root=None: (_ for _ in ()).throw(
+        host_mod.isolation.IsolationUnavailable("interpreter links a relative library (@executable_path/x); use another Python build")))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "use another Python build")
+
+
+def test_a_player_that_does_not_run_in_the_sandbox_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    from rewardbench.blindplay import runtime_image
+
+    class Dead:
+        stdin, stdout, stderr = io.BytesIO(), io.BytesIO(), io.BytesIO(b"sandbox-exec: refused\n")
+        wait = lambda self, timeout=None: 71  # noqa: E731
+        close = lambda self: None  # noqa: E731
+
+    _screen_only_host(monkeypatch, Game())
+    monkeypatch.setattr(live_session, "check_sandbox", CHECK_SANDBOX)
+    monkeypatch.setattr(runtime_image, "build", lambda root=None: tmp_path)
+    monkeypatch.setattr(runtime_image, "python_executable", lambda image: tmp_path / "python")
+    monkeypatch.setattr(runtime_image, "external_libraries", lambda image: ())
+    monkeypatch.setattr(host_mod.isolation, "reset_profile", lambda *a: None)
+    monkeypatch.setattr(host_mod.isolation, "launch", lambda *a, **k: Dead())
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "sandbox-exec: refused")
+
+
+def test_a_python_without_certificates_is_refused_before_the_questions(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    """Python from python.org on a Mac trusts nobody until "Install Certificates.command" was run once: every call would fail,
+    be counted at its worst case, and use up the attempt."""
+    _screen_only_host(monkeypatch, Game())
+    empty = lt.ssl.SSLContext(lt.ssl.PROTOCOL_TLS_CLIENT)
+    monkeypatch.setattr(lt.ssl, "create_default_context", lambda *a, **k: empty)
+    monkeypatch.setattr(lt.ssl, "get_default_verify_paths", lambda: lt.ssl.DefaultVerifyPaths(None, None, "", "", "", ""))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, "Install Certificates.command")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permissions")
+def test_the_mac_key_steps_make_a_file_the_gate_accepts(tmp_path):
+    """The commands of the Mac steps, with a fake key on standard input."""
+    guide = (PACKAGE.parents[2] / "docs" / "LIVE_TRANSPORT_PREPARATION.md").read_text(encoding="utf-8")
+    steps = guide.split("<!-- mac-key-steps -->")[1].split("```")[1].removeprefix("bash\n")
+    assert FAKE_KEY not in steps and "echo" not in steps
+    shell = subprocess.run(["bash", "-c", "umask 022\n" + steps], input=FAKE_KEY + "\n", text=True, capture_output=True,
+                           env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    key = tmp_path / ".react-secrets" / "anthropic-smoke.key"
+    assert key.stat().st_mode & 0o777 == 0o600 and key.parent.stat().st_mode & 0o777 == 0o700, shell.stderr
+    assert lt.read_credential(key).header() == f"Bearer {FAKE_KEY}" and FAKE_KEY not in shell.stdout + shell.stderr
+
+
+# ---------------------------------------------------------------- only Windows, until the owner decides otherwise in PROJECT.md
+def _mac_wording() -> str:
+    """The proposed decision, as a reader of the document would copy it."""
+    guide = (PACKAGE.parents[2] / "docs" / "LIVE_TRANSPORT_PREPARATION.md").read_text(encoding="utf-8")
+    quote = guide.split("### The same steps on a Mac")[1].split("Proposed wording:")[1].split("**What a Mac run shows")[0]
+    return quote.strip() + "\n"
+
+
+def _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, why):
+    """``run`` stops with nothing asked, read, claimed or written."""
+    monkeypatch.setattr(lt, "read_credential", lambda path: pytest.fail("the key was read"))
+    monkeypatch.setattr(lt, "claim_approval", lambda *a, **k: pytest.fail("the approval was used"))
+    before = sorted(tmp_path.rglob("*"))
+    code, server = _command(owner, monkeypatch, tmp_path / "o", api=api)
+    _refused_before_the_questions(capsys, code, server, why)
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+def test_run_on_this_very_system_is_refused_unless_it_is_windows(owner, api, live_flag, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lt, "_platform", REAL_PLATFORM, raising=False)
+    if sys.platform == "win32":
+        assert gate(owner).authorization.git_commit == COMMIT
+    else:
+        _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+@pytest.mark.parametrize("system", ["linux", "darwin", "cygwin", "freebsd14", "", "Windows"])
+def test_run_is_refused_on_anything_but_windows(owner, api, live_flag, monkeypatch, tmp_path, capsys, system):
+    monkeypatch.setattr(lt, "_platform", lambda: system, raising=False)
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: "# R.E.A.C.T.\n", raising=False)
+    _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+@pytest.mark.parametrize("system", ["linux", "cygwin"])
+def test_the_mac_decision_opens_no_other_system(owner, api, live_flag, monkeypatch, tmp_path, capsys, system):
+    monkeypatch.setattr(lt, "_platform", lambda: system, raising=False)
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: _mac_wording().replace("YYYY-MM-DD", "2026-10-30"), raising=False)
+    _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+@pytest.mark.parametrize("change", [
+    lambda text: text,                                                              # the undated proposal
+    lambda text: text.replace("YYYY-MM-DD", "2026-13-40"),
+    lambda text: text.replace("YYYY-MM-DD", "2027-10-30"),                          # not made yet
+    lambda text: text.replace("YYYY-MM-DD", "2026-10-30").replace("$1.00", "$5.00"),
+    lambda text: text.replace("YYYY-MM-DD", "2026-10-30").replace("> On ", "> Rejected: On "),
+    lambda text: text.replace("YYYY-MM-DD", "2026-10-30").split("It stays excluded")[0],
+    lambda text: None,                                                              # PROJECT.md cannot be read
+])
+def test_a_mac_needs_the_exact_dated_decision(owner, api, live_flag, monkeypatch, tmp_path, capsys, change):
+    monkeypatch.setattr(lt, "_platform", lambda: "darwin", raising=False)
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: change(_mac_wording()), raising=False)
+    _refused_untouched(owner, monkeypatch, tmp_path, api, capsys, "only on Windows")
+
+
+def test_the_dated_decision_opens_the_mac_for_the_smoke_test_only(owner, live_flag, monkeypatch):
+    asked = []
+    text = "# R.E.A.C.T.\n\nOwner:\n\n" + _mac_wording().replace("YYYY-MM-DD", "2026-10-29") + "\n## Next\n"
+    monkeypatch.setattr(lt, "_platform", lambda: "darwin")
+    monkeypatch.setattr(lt, "_committed_project_file", lambda commit: asked.append(commit) or text)
+    assert gate(owner).authorization.git_commit == COMMIT and asked == [COMMIT]
+    larger = authorization(max_episodes=10, max_model_calls=150)
+    owner["authorization"].write_text(json.dumps(larger), encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match="smoke test"):
+        gate(owner)
+
+
+def test_the_decision_counts_only_once_it_is_in_the_authorized_commit(monkeypatch, tmp_path):
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+                              cwd=tmp_path, check=True, capture_output=True, text=True).stdout.strip()
+
+    monkeypatch.setattr(lt, "REPOSITORY", tmp_path)
+    decided = _mac_wording().replace("YYYY-MM-DD", "2026-10-29")
+    git("init", "-q")
+    (tmp_path / "PROJECT.md").write_text("# Project\n", encoding="utf-8")
+    git("add", "PROJECT.md")
+    git("commit", "-qm", "one")
+    first = git("rev-parse", "HEAD")
+    (tmp_path / "PROJECT.md").write_text("# Project\n\n" + decided, encoding="utf-8")
+    assert not lt._mac_decided(lt._committed_project_file(first), NOW)
+    git("commit", "-qam", "two")
+    assert not lt._mac_decided(lt._committed_project_file(first), NOW)
+    assert lt._mac_decided(lt._committed_project_file(git("rev-parse", "HEAD")), NOW)
+    assert lt._committed_project_file("b" * 40) is None
+
+
+def test_the_undated_proposal_is_not_a_decision():
+    assert not lt._mac_decided(_mac_wording(), NOW)
+
+
+# ---------------------------------------------------------------- the key is checked for free before the approval is used
+def _checked(owner, monkeypatch, tmp_path, answer, *, typed="0\n" + SENTENCE, script=()):
+    _screen_only_host(monkeypatch, Game())
+    server = MockApi(script, answer)
+    try:
+        code, _ = _command(owner, monkeypatch, tmp_path / "o", api=lambda _script: server, typed=typed)
+    finally:
+        server.close()
+    return code, server
+
+
+def _approval_unused(owner, private_home_note):
+    return '"approval_used"' not in owner["ledger"].read_text(encoding="utf-8") and not list(private_home_note.parent.glob("*.used"))
+
+
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404])
+def test_a_rejected_key_is_noticed_for_free_and_uses_nothing_up(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note, status):
+    before = Decimal("0.106019")
+    code, server = _checked(owner, monkeypatch, tmp_path, (status, api_error("authentication_error", f"bad key {FAKE_KEY}")))
+    shown = capsys.readouterr()
+    assert code == 3 and "REFUSED" in shown.err and "approval can still be used" in shown.err and str(status) in shown.err
+    assert len(server.checks) == 1 and server.requests == [] and not (tmp_path / "o").exists()
+    assert _approval_unused(owner, private_home_note)
+    log = owner["ledger"].read_text(encoding="utf-8")
+    assert '"key_check"' in log and FAKE_KEY not in log + shown.out + shown.err
+    assert sl.SpendLedger(owner["ledger"], mode=sl.MODE_LIVE).state().committed == before
+
+
+def _hang_up(wfile):
+    pass
+
+
+@pytest.mark.parametrize("answer", [(429, {}), (500, {}), (529, {}), (302, {}), (201, {}), (200, {}), (200, {"input_tokens": "9"}), (200, []), _hang_up])
+def test_a_key_check_without_a_clear_yes_starts_nothing_and_is_not_repeated(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note, answer):
+    code, server = _checked(owner, monkeypatch, tmp_path, answer)
+    shown = capsys.readouterr().err
+    assert code == 3 and "could not be checked" in shown and "approval can still be used" in shown
+    assert len(server.checks) == 1 and server.requests == [] and _approval_unused(owner, private_home_note)
+
+
+def test_a_good_key_is_checked_once_between_the_confirmation_and_the_claim(owner, live_flag, monkeypatch, tmp_path):
+    order = []
+    claim, human, check = lt.claim_approval, live_session.require_human, lt.AnthropicLiveTransport.check_key
+    monkeypatch.setattr(live_session, "require_human", lambda *a, **k: (human(*a, **k), order.append("confirmed")))
+    monkeypatch.setattr(lt.AnthropicLiveTransport, "check_key", lambda self, *a: (order.append("checked"), check(self, *a))[1])
+    monkeypatch.setattr(lt, "claim_approval", lambda *a, **k: (order.append("claimed"), claim(*a, **k)))
+    code, server = _checked(owner, monkeypatch, tmp_path, (200, {"input_tokens": 9}),
+                            script=[(401, {}, api_error("authentication_error", "x"))])
+    assert code == 0 and order == ["confirmed", "checked", "claimed"] and len(server.checks) == len(server.requests) == 1
+    (sent,) = server.checks
+    assert set(sent["body"]) == {"model", "messages"} and sent["body"]["model"] == "claude-haiku-5-5"
+    assert sent["headers"]["authorization"] == f"Bearer {FAKE_KEY}"
+
+
+def test_the_key_check_needs_the_confirmation_and_the_flag(owner, live_flag, monkeypatch, tmp_path):
+    code, server = _checked(owner, monkeypatch, tmp_path, (200, {"input_tokens": 9}), typed="0\nyes\n")
+    assert code == 3 and server.checks == server.requests == []
+    session = gate(owner)
+    monkeypatch.setattr(mg, "LIVE_CALLS_PERMITTED", False)
+    with pytest.raises(mg.LiveCallsDisabled):
+        session.transport.check_key()
+
+
+def test_an_old_key_file_gets_a_warning_with_its_age_and_is_not_refused(owner, live_flag, monkeypatch, tmp_path, capsys):
+    rejected = [(401, {}, api_error("authentication_error", "x"))]
+    old = NOW.timestamp() - 90 * 86400
+    os.utime(owner["credential"], (old, old))
+    code, _ = _checked(owner, monkeypatch, tmp_path, (200, {"input_tokens": 9}), script=rejected)
+    assert code == 0 and "WARNING: the key file is 90 days old" in capsys.readouterr().err
+
+
+def test_a_new_key_file_gets_no_warning(owner, live_flag, monkeypatch, tmp_path, capsys):
+    os.utime(owner["credential"], (NOW.timestamp() - 23 * 3600,) * 2)
+    _checked(owner, monkeypatch, tmp_path, (401, {}))
+    assert "WARNING" not in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- one episode and 30 calls, whatever the authorization says
+@pytest.mark.parametrize("change", [{"max_model_calls": 31}, {"max_model_calls": 150}, {"max_episodes": 2}])
+def test_more_than_the_smoke_test_is_refused_even_with_a_recomputed_hash(owner, live_flag, monkeypatch, change):
+    monkeypatch.setattr(lt, "read_credential", lambda path: pytest.fail("the key was read"))
+    owner["authorization"].write_text(json.dumps(authorization(**change)), encoding="utf-8")
+    with pytest.raises(lt.LiveGateRefused, match="smoke test"):
+        gate(owner)
+
+
+def test_a_smaller_smoke_test_is_allowed_and_kept(owner, api, live_flag, monkeypatch, tmp_path):
+    owner["authorization"].write_text(json.dumps(authorization(max_model_calls=3)), encoding="utf-8")
+    server = api([(200, {}, message([tool_use(f"c{i}")])) for i in range(9)])
+    _, report = _rehearse(owner, server, monkeypatch, tmp_path / "s")
+    assert report["gateway"]["stop_reason"] == "model_call_limit" and len(server.requests) == 3
+
+
+def test_the_transport_itself_never_sends_more_than_30(owner, api, live_flag):
+    server = api([(200, {}, message([tool_use(f"c{i}")])) for i in range(40)])
+    session = gate(owner, connection=server.connection)
+    object.__setattr__(session.authorization, "max_model_calls", 1000)
+    with pytest.raises(mg.LiveCallsDisabled):
+        for _ in range(40):
+            session.transport.send({"model": "claude-haiku-5-5"}, 5.0)
+    assert len(server.requests) == 30
+
+
+# ---------------------------------------------------------------- the reservation is an upper bound for any tokenizer
+def _calls(records):
+    return [r for r in records if r["event"] == "model_call"]
+
+
+def test_a_live_call_reserves_a_token_per_byte_at_the_dearest_input_price(owner, api, live_flag):
+    server = api([(200, {}, message([{"type": "text", "text": "\u5b57\U0001f680" * 200}, tool_use(f"c{i}")])) for i in range(3)])
+    session, gateway, game, records = build(owner, server)
+    for _ in range(3):
+        play(gateway, game, gateway.turn())
+    price = session.config.pricing
+    for sent, call in zip(server.requests, _calls(records), strict=True):
+        images = re.findall(r'"data": "([^"]+)"', json.dumps(sent["body"]))
+        text = json.dumps(sent["body"], ensure_ascii=False).encode("utf-8")
+        bound = len(text) - sum(map(len, images)) + 1196 * len(images) + 286
+        assert images and call["input_tokens_upper_bound"] >= bound
+        dearest = (Decimal(call["input_tokens_upper_bound"]) * price.input_per_mtok * 2 + 2048 * price.output_per_mtok) / 1_000_000
+        assert Decimal(call["worst_case_usd"]) == dearest
+    assert session.ledger.state().open_reservations == {}
+
+
+@pytest.mark.parametrize("usage", [{"input_tokens": 60000, "output_tokens": 50},
+                                   {"input_tokens": 10, "output_tokens": 50, "cache_creation_input_tokens": 60000}])
+def test_a_report_above_the_reservation_stops_the_run_at_once(owner, api, live_flag, usage):
+    server = api([(200, {}, message([tool_use(f"c{i}")], usage=usage)) for i in range(5)])
+    session, gateway, _, records = build(owner, server)
+    with pytest.raises(mg.GatewayStopped):
+        gateway.turn()
+    assert gateway.stop_reason == "charge_above_reservation" and len(server.requests) == 1
+    assert Decimal(_calls(records)[0]["outcome"]["charged_usd"]) == session.config.pricing.cost(mp.parse_usage(usage))
+
+
+@pytest.mark.parametrize("scope,left", [("session", "0.02"), ("cumulative", "0.02")])
+def test_no_total_passes_a_cap_when_every_call_costs_all_it_reserved(owner, api, live_flag, scope, left):
+    if scope == "session":
+        owner["authorization"].write_text(json.dumps(authorization(session_cap_usd=left)), encoding="utf-8")
+    server = api()
+    session = gate(owner, connection=server.connection)
+    if scope == "cumulative":
+        rid = session.ledger.reserve(session="earlier", call=1, worst_case="0.873981", session_cap="1", cumulative_cap="1")
+        session.ledger.settle(rid, charged="0.873981", basis="test")
+    start = session.ledger.state().committed
+    records = []
+    gateway = mg.VisionGateway(session.config, session.adapter, session.transport, session.ledger, session_id="s", sink=records.append)
+    game = Game()
+    gateway.record_game(game.observation())
+    reserve = session.ledger.reserve
+
+    def dearest(**kwargs):      # the provider reports exactly the bound, all of it as cache writes
+        bound = kwargs["detail"]["input_tokens_upper_bound"]
+        server.script.append((200, {}, message([tool_use(f"c{kwargs['call']}")], usage={
+            "input_tokens": 0, "output_tokens": 2048, "cache_creation_input_tokens": bound})))
+        return reserve(**kwargs)
+
+    session.ledger.reserve = dearest
+    with pytest.raises(mg.GatewayStopped):
+        while True:
+            play(gateway, game, gateway.turn())
+    spent = session.ledger.state().committed - start
+    assert gateway.stop_reason == f"budget_exhausted_{scope}" and len(server.requests) > 2
+    assert spent <= Decimal(left) and session.ledger.state().committed <= 1
+    assert all(Decimal(c["outcome"]["charged_usd"]) == Decimal(c["worst_case_usd"]) for c in _calls(records)[:-1])
+
+
+def test_a_normal_episode_keeps_all_30_calls(owner, api, live_flag):
+    """300 characters with every move, and even if every call cost all it reserved."""
+    server = api([(200, {}, message([{"type": "text", "text": "x" * 300}, tool_use(f"c{i}")])) for i in range(30)])
+    _, gateway, game, records = build(owner, server)
+    with pytest.raises(mg.GatewayStopped):
+        while True:
+            play(gateway, game, gateway.turn())
+    assert gateway.stop_reason == "model_call_limit" and len(server.requests) == 30
+    assert sum(Decimal(c["worst_case_usd"]) for c in _calls(records)) < Decimal("0.20")
+
+
+def test_offline_accounting_keeps_the_protocols_estimate(tmp_path):
+    """The protocol describes the estimate; only a transport that spends real money reserves more."""
+    config = mg.GatewayConfig(provider_id="offline-mock", model_id="mock-vision-0", pricing=mg.ModelPricing("0.10", "0.50", source="test"),
+                              session_cap_usd="1", cumulative_cap_usd="1")
+    records = []
+    gateway = mg.VisionGateway(config, mp.MockAdapter(), mp.OfflineTransport(mp.MockVisionProvider([])),
+                               sl.SpendLedger(tmp_path / "mock.jsonl", mode=sl.MODE_OFFLINE_MOCK), session_id="s", sink=records.append)
+    gateway.record_game(Game().observation())
+    gateway.turn()
+    (call,) = _calls(records)
+    assert "input_tokens_upper_bound" not in call
+    assert Decimal(call["worst_case_usd"]) == config.pricing.cost(mp.Usage(call["estimated_input_tokens"], config.max_output_tokens))
+
+
+# ---------------------------------------------------------------- model, effort and prices are pinned in code, not in the file
+LIST_PRICES = {"input_per_mtok": "0.10", "output_per_mtok": "0.50", "over_threshold_input_per_mtok": "0.50", "over_threshold_output_per_mtok": "2.50"}
+
+
+def _written(owner, monkeypatch, **change):
+    owner["authorization"].write_text(json.dumps(authorization(**change)), encoding="utf-8")     # with a recomputed hash
+    monkeypatch.setattr(lt, "read_credential", lambda path: pytest.fail("the key was read"))
+
+
+@pytest.mark.parametrize("change", [{"model_id": "claude-opus-5-6"}, {"model_id": "claude-haiku-4-5"}, {"model_id": "claude-haiku-5-5 "},
+                                    {"model_id": "claude-haiku-5-5-fast"}, {"effort": "high"}, {"effort": "medium"}])
+def test_only_the_approved_model_and_effort_open_the_gate(owner, live_flag, monkeypatch, change):
+    _written(owner, monkeypatch, **change)
+    with pytest.raises(lt.LiveGateRefused, match="only claude-haiku-5-5 at effort low"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+@pytest.mark.parametrize("change", [{name: value} for name, listed in LIST_PRICES.items() for value in ("0", str(Decimal(listed) - Decimal("0.001")))]
+                         + [dict.fromkeys(LIST_PRICES, "0"), {"threshold_input_tokens": 100001}, {"threshold_input_tokens": 10**9}])
+def test_prices_below_the_list_are_refused(owner, live_flag, monkeypatch, change):
+    _written(owner, monkeypatch, **change)
+    with pytest.raises(lt.LiveGateRefused, match="list price"):
+        gate(owner)
+    assert not owner["ledger"].exists()
+
+
+def test_a_forged_authorization_asks_nothing_and_uses_nothing(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note):
+    owner["authorization"].write_text(json.dumps(authorization(model_id="claude-opus-5-6")), encoding="utf-8")
+    code, server = _checked(owner, monkeypatch, tmp_path, (200, {"input_tokens": 9}))
+    assert code == 3 and "REFUSED" in capsys.readouterr().err and server.checks == server.requests == []
+    assert not owner["ledger"].exists() and not list(private_home_note.parent.glob("*.used"))
+
+
+def test_higher_prices_are_allowed(owner, live_flag):
+    owner["authorization"].write_text(json.dumps(authorization(input_per_mtok="0.11", threshold_input_tokens=90000)), encoding="utf-8")
+    assert gate(owner).config.pricing.input_per_mtok == Decimal("0.11")
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_every_kind_of_token_is_booked_at_its_list_price_or_more(owner, live_flag, over):
+    """The price page read on 2026-12-26: input, 5-minute and 1-hour cache writes, cache reads, output."""
+    listed = {"input": "0.10", "write": "0.20", "read": "0.01", "output": "0.50"}
+    if over:
+        listed = {k: Decimal(v) * 5 for k, v in listed.items()}
+    count, price = (100_001 if over else 100_000), gate(owner).config.pricing
+    for kind, usage in {"input": mp.Usage(count, 0), "write": mp.Usage(0, 0, cache_write_tokens=count), "read": mp.Usage(0, 0, cache_read_tokens=count)}.items():
+        assert price.cost(usage) >= Decimal(listed[kind]) * count / 1_000_000, kind
+    prompt = mp.Usage(count, 0)
+    assert price.cost(mp.Usage(count, 2048)) - price.cost(prompt) >= Decimal(listed["output"]) * 2048 / 1_000_000
+
+
+def test_the_transport_itself_sends_only_to_the_approved_model(owner, api, live_flag):
+    server = api()
+    session = gate(owner, connection=server.connection)
+    object.__setattr__(session.authorization, "model_id", "claude-opus-5-6")
+    with pytest.raises(mg.LiveCallsDisabled):
+        session.transport.send({"model": "claude-opus-5-6"}, 5.0)
+    with pytest.raises(mg.LiveCallsDisabled):
+        session.transport.check_key()
+    assert server.requests == server.checks == []
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-6", None, "", "claude-haiku-5-5-20261007"])
+@pytest.mark.parametrize("usage", [{"input_tokens": 2500, "output_tokens": 50}, {"input_tokens": 60000, "output_tokens": 2000}])
+def test_a_reply_from_another_model_keeps_the_whole_reservation(owner, api, live_flag, model, usage):
+    server = api([(200, {}, message([tool_use()], model=model, usage=usage))])
+    session, gateway, _, records = build(owner, server)
+    with pytest.raises(mg.GatewayStopped):
+        gateway.turn()
+    (call,) = _calls(records)
+    listed = session.config.pricing.cost(mp.parse_usage(usage))
+    assert gateway.stop_reason == "model_mismatch" and len(server.requests) == 1
+    assert Decimal(call["outcome"]["charged_usd"]) == max(Decimal(call["worst_case_usd"]), listed)
+    state = session.ledger.state()
+    assert state.spent - state.opening == Decimal(call["outcome"]["charged_usd"]) and not state.open_reservations
+
+
+@pytest.mark.parametrize("geo,full", [("us", True), ("somewhere", True), (7, True), ("global", False), ("not_available", False), (None, False)])
+def test_a_reply_billed_above_the_list_price_keeps_the_whole_reservation(owner, api, live_flag, geo, full):
+    """A workspace can default to US-only inference, which costs 1.1 times the list price."""
+    usage = {"input_tokens": 2500, "output_tokens": 50, "inference_geo": geo}
+    session, gateway, _, records = build(owner, api([(200, {}, message([tool_use()], usage=usage))]))
+    assert gateway.turn()["tool_calls"]
+    (call,) = _calls(records)
+    assert (Decimal(call["outcome"]["charged_usd"]) == Decimal(call["worst_case_usd"])) is full
+    assert session.ledger.state().session_total["s"] == Decimal(call["outcome"]["charged_usd"])
+
+
+# ---------------------------------------------------------------- the key check ends in time, with a small answer
+def _drip(part):
+    def answer(wfile):
+        try:
+            wfile.write(b"HTTP/1.1 200 OK\r\n" + (b"" if part == "headers" else b"content-length: 100000\r\n\r\n"))
+            for i in range(60):
+                wfile.write(b"x-a%d: b\r\n" % i if part == "headers" else b" ")
+                wfile.flush()
+                time.sleep(0.2)
+        except OSError:
+            pass
+    return answer
+
+
+@pytest.mark.parametrize("part", ["headers", "body"])
+def test_the_key_check_has_one_deadline_however_slowly_the_answer_drips(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note, part):
+    check = lt.AnthropicLiveTransport.check_key
+    took = []
+
+    def timed(self):
+        started = time.monotonic()
+        try:
+            return check(self, 1.0)
+        finally:
+            took.append(time.monotonic() - started)
+
+    monkeypatch.setattr(lt.AnthropicLiveTransport, "check_key", timed)
+    code, server = _checked(owner, monkeypatch, tmp_path, _drip(part))
+    shown = capsys.readouterr().err
+    assert took[0] < 4, took
+    assert code == 3 and "could not be checked" in shown and "approval can still be used" in shown
+    assert len(server.checks) == 1 and server.requests == [] and _approval_unused(owner, private_home_note)
+
+
+NESTED = b"[" * 200_000 + b"]" * 200_000
+
+
+@pytest.mark.parametrize("body", [b'{"input_tokens": 9, "x": "' + b"y" * 70_000 + b'"}', b'{"input_tokens": 9, "x": ' + b"[" * 25_000 + b"]" * 25_000 + b"}",
+                                  NESTED, b'{"input_tokens": 9, "x": ' + b"[" * 500 + b"]" * 500 + b"}"])
+def test_a_huge_or_deeply_nested_key_check_answer_is_a_failed_check(owner, live_flag, monkeypatch, tmp_path, capsys, private_home_note, body):
+    code, server = _checked(owner, monkeypatch, tmp_path, (200, body))
+    shown = capsys.readouterr().err
+    assert code == 3 and "could not be checked" in shown and "approval can still be used" in shown
+    assert len(server.checks) == 1 and server.requests == [] and _approval_unused(owner, private_home_note)
+
+
+@pytest.mark.parametrize("depth", [90, 300, 600, 900, 5000, 200_000])
+@pytest.mark.parametrize("status", [200, 400, 500])
+def test_a_deeply_nested_paid_answer_is_booked_and_never_breaks_the_run(owner, api, live_flag, depth, status):
+    nest = b"[" * depth + b"]" * depth
+    good = json.dumps(message([tool_use("deep")])).encode()
+    server = api([(status, {}, good.replace(b'["ArrowUp"]', nest)), (200, {}, message([tool_use("next")]))])
+    session, gateway, _, records = build(owner, server)
+    if status == 400:
+        with pytest.raises(mg.GatewayStopped):
+            gateway.turn()
+    else:
+        assert gateway.turn()["tool_calls"][0]["id"] == "next"
+        assert Decimal(_calls(records)[0]["outcome"]["charged_usd"]) == Decimal(_calls(records)[0]["worst_case_usd"])
+    assert not session.ledger.state().open_reservations
+
+
+def test_an_absurd_token_count_is_not_a_count(owner, api, live_flag):
+    server = api([(200, {}, message([tool_use()], usage={"input_tokens": 10**40, "output_tokens": 50}))])
+    session, gateway, _, records = build(owner, server)
+    with pytest.raises(mg.GatewayStopped):
+        gateway.turn()
+    assert gateway.stop_reason == "usage_missing" and not session.ledger.state().open_reservations
+    assert Decimal(_calls(records)[0]["outcome"]["charged_usd"]) == Decimal(_calls(records)[0]["worst_case_usd"])
+
+
+def test_a_deeply_nested_authorization_is_refused(owner, live_flag):
+    owner["authorization"].write_bytes(NESTED)
+    with pytest.raises(lt.LiveGateRefused, match="not valid JSON"):
+        gate(owner)

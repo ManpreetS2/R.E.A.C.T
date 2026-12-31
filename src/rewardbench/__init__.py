@@ -49,7 +49,7 @@ from rewardbench.core.ids import canonical_config, config_hash, experiment_id, n
 from rewardbench.core.runner import ExperimentRunner
 from rewardbench.storage import SqliteStore
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "CONTRACT_VERSION",

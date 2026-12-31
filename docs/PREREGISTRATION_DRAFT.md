@@ -1,3 +1,5 @@
+> **Status note, 2026-12-30:** historical draft. The real pre-registration was recorded in `PROJECT.md` on 2026-12-28 (#99), and the study ran once on 2026-12-30 (`docs/V1_STUDY_RESULT.md`). The text below is not updated.
+
 # Pre-registration record for blind-play protocol P1 v1 (DRAFT)
 
 > **DRAFT. THIS AUTHORIZES NOTHING AND PRE-REGISTERS NOTHING.** It approves no smoke test, study, spending, credential,
@@ -13,7 +15,7 @@ it was not edited after the acceptance.
 
 | Field | Value | Source |
 | --- | --- | --- |
-| Protocol text | `c6506406d5686d1cabf090d4f353a038eb19d504` | `PROJECT.md` §0.3 |
+| Protocol text | `c6506406d5686d1cabf090d4f353a038eb19d504`; rule 18, accepted 2026-12-25, at `996ac672aa0b329230f98a8eeb0725e7251261e0` | `PROJECT.md` §0.3 |
 | Baseline `plan_sha256` | `bb527a18a5ad88e82769ee800d97b2bfe8c9de73d856be688024e0286d6922dd` | `baseline-results/2026-12-18-ba902d95/baseline_plan.json` |
 | Baseline run commit | `ba902d95041d4b6fc0021fda12da030b14977e80` | `PROJECT.md`, "2026-12-18 baseline result" |
 | Run locations | published: `baseline-results/2026-12-18-ba902d95/`; raw runs: the owner's private storage | that folder's `README.md` |

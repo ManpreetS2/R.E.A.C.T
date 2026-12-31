@@ -114,6 +114,7 @@ Defaults are the P1 proposals. All are fixed for a session and hashed into its r
 **The cap check is on the worst case, before the call, and the reservation is on disk before the provider is contacted.**
 
 1. Estimate input tokens deliberately high (about 2 characters per token for text and schemas, 1,600 per image).
+   The live smoke test reserves a real upper bound instead (`docs/LIVE_TRANSPORT_PREPARATION.md`).
 2. Worst case = estimate at the input rate + the output limit at the output rate.
 3. `ledger.reserve` holds the lock, re-reads and verifies the whole ledger, and either fsyncs a reservation or raises
    `BudgetExceeded`. On refusal no call is made and the session stops.
@@ -148,7 +149,7 @@ an entry and keeps the earlier ones. Limits of this design are listed below.
 | Rate limit | No charge, bounded wait, retry, stop after 3 | yes |
 | Malformed reply | Worst-case charge, never interpreted | yes |
 | Hallucinated tool, bad arguments, extra fields | Answered with an error; nothing reaches the game | yes |
-| A different model answers | `model_mismatch` (protects the pre-registered id) | yes |
+| A different model answers | `model_mismatch` (protects the pre-registered id); the whole reservation stays booked, because our prices are not that model's | yes |
 | Invalid screenshot | Session ends, no call, player not shown it | yes |
 | Gateway exception | `aborted_gateway_failure`; player gets the fixed message; reservation stays open | yes (real sandbox) |
 | Player killed | Host closes; records and ledger consistent; referee session replays | yes (real sandbox) |

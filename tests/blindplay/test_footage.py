@@ -51,6 +51,24 @@ def _copy(src, dst):
     return dst
 
 
+def test_no_picture_or_file_of_the_film_names_who_approved(recorded, tmp_path, monkeypatch):
+    src = _copy(recorded.parent, tmp_path / "s") / recorded.name
+    data = json.loads((src / "session.json").read_text(encoding="utf-8"))
+    data["player"]["label"] = "claude-haiku-5-5 (AI, authorized by Jane Doe)"
+    (src / "session.json").write_text(json.dumps(data), encoding="utf-8")
+    drawn, real = [], footage.compose
+
+    def compose(png, label, episode, kind, card_lines=None):
+        drawn.append([kind, *footage._footer_lines(label, episode, kind), *(card_lines or [])])
+        return real(png, label, episode, kind, card_lines)
+
+    monkeypatch.setattr(footage, "compose", compose)
+    footage.render(src, tmp_path / "out", every=25)
+    side = (tmp_path / "out" / "footage.json").read_text(encoding="utf-8")
+    assert {"card", "episode_start", "tick"} <= {d[0] for d in drawn} and "claude-haiku-5-5 (AI)" in str(drawn[0]) and "claude-haiku-5-5 (AI)" in side
+    assert "Jane" not in str(drawn) and "Jane" not in side and "authorized" not in str(drawn)
+
+
 def test_render_labels_frames_and_sidecar(recorded, tmp_path):
     before = (recorded / "session.json").read_bytes()
     result = footage.render(recorded, tmp_path / "out", every=5)
@@ -81,6 +99,21 @@ def test_two_renders_have_identical_frames(recorded, tmp_path):
     a = footage.render(recorded, tmp_path / "a", every=10)
     b = footage.render(recorded, tmp_path / "b", every=10)
     assert a["frame_hashes"] == b["frame_hashes"] and a["frames_sha256"] == b["frames_sha256"]
+
+
+def test_a_flight_that_ends_exactly_on_a_filmed_frame(tmp_path):
+    root = tmp_path / "s"
+    with session_mod.Session(root, max_episodes=1, episode_frame_budget=8000,
+                             player_label="scripted:pytest-idle (NOT AI)", player_is_ai=False) as s:
+        s.handle({"tool": "observe"})
+        for _ in range(20):
+            if s.handle({"tool": "act", "keys": [], "frames": 120}).get("session_over"):
+                break
+    flight = json.loads((root / "episodes.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert flight["outcome"] == "crashed"
+    last_act = flight["frames"] % 120 or 120        # the crash comes this many frames into the last act
+    side = footage.render(root, tmp_path / "out", every=last_act)
+    assert side["capture_check"]["capture_pass_mismatches"] == []
 
 
 def test_episode_filter(recorded, tmp_path):

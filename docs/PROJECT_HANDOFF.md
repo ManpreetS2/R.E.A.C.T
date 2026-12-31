@@ -1,21 +1,26 @@
 # R.E.A.C.T. project handoff (current state)
 
-Last updated: 2026-12-22. `PROJECT.md` §0 is the canonical plan; `docs/HANDOFF.md` is an older, historical handoff.
+Last updated: 2026-12-30. `PROJECT.md` §0 is the canonical plan; `docs/HANDOFF.md` is an older, historical handoff.
 
 Repository: `ManpreetS2/R.E.A.C.T`.
 
 ## Where things stand
 
 * **Main goal (blind visual ApolloLander):** environment, isolated player runtime, offline model gateway and a closed, gated
-  live transport are built. The 14 non-AI scripted baselines were recorded once (`baseline-results/`). **No AI has played.**
-  `LIVE_CALLS_PERMITTED` is `False`.
-* **Milestones:** `docs/COMPLETION_MILESTONES.json`. The next one (M1, one real-provider smoke test) costs money and needs the
-  owner; M4 to M10 depend on it, directly or in turn. The owner has put it on hold (issue #42).
+  live transport are built. The 14 non-AI scripted baselines were recorded once (`baseline-results/`). **One AI technical test flight** (M1,
+  2026-12-26): 30 calls, 1,165 frames, ended by the call limit, no landing and no crash. It is not a study result
+  (`docs/M1_SMOKE_TEST_RESULT.md`). The study ran once on 2026-12-30. No flight was completed: flight 1 was
+  cut short and flights 2 to 10 never started (`docs/V1_STUDY_RESULT.md`). It is used up. `LIVE_CALLS_PERMITTED` is `False`.
+* **Milestones:** `docs/COMPLETION_MILESTONES.json`. The owner accepted the results and approved the release on 2026-12-30, with two
+  documented exceptions (`PROJECT.md`, "v1.0.0: the owner's acceptance"). [v1.0.0](https://github.com/ManpreetS2/R.E.A.C.T/releases/tag/v1.0.0)
+  is published and v1 is frozen. What may come next is only planned: `docs/ERP_ROADMAP.md`.
 * **Controller-tuning track (historical):** two small pilots with `openai:gpt-5.4-mini`, total recorded spend **$0.106019**;
   neither found feedback-driven improvement (`docs/assets/study-v2-pilot/RESULTS.md`, `docs/assets/study-v3/PILOT_RESULTS.md`).
 * **Track B (local model):** offline preparation only; parked by the owner.
-* **Branches and PRs:** the research line is on `main`. PRs #3 to #11 stay open as an archive; do not merge them. No tag or
-  release until the study results exist (`docs/V1_RELEASE_INTEGRATION_PLAN.md`).
+* **Exploratory flights (not study data):** after the study, Claude Opus 5.6 flew 4 flights that landed (3 different flights and one deliberate repeat, not independent),
+  with other settings and looser limits than the study, so they are not comparable with it (`docs/V1_STUDY_RESULT.md`).
+* **Branches and PRs:** the research line is on `main`. PRs #3 to #11 stay open as an archive; do not merge them. The study results now exist;
+  the approved disposition of every open pull request is in `docs/V1_RELEASE_INTEGRATION_PLAN.md`.
 
 ## Checking the repository (free, offline)
 

@@ -1,3 +1,5 @@
+> **Status note, 2026-12-30:** historical. The v3 pilot was run later (Mission 012, 18 paid calls; `docs/assets/study-v3/PILOT_RESULTS.md`). The text below is not updated.
+
 # Study v3: controlled feedback experiment (`feedback_study.v3`)
 
 **Status: written 2026-10-26, NOT EXECUTED.** No paid call has been made under this protocol. It was written

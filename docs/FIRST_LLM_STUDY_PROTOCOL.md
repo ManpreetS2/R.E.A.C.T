@@ -1,3 +1,5 @@
+> **Status note, 2026-12-30:** historical. Paid calls were made later under other protocols (the pilots, the one technical test flight and the blind-play study; see `docs/RESULTS_AND_LIMITATIONS.md`). The text below is not updated.
+
 # First real-LLM study: protocol (pre-registration draft)
 
 **Status: NOT EXECUTED. No paid call has been made.** Nothing here authorizes spending. Execution needs the

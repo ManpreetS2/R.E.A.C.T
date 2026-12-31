@@ -1,6 +1,6 @@
 {
   "project": "R.E.A.C.T. v1 — blind visual ApolloLander gameplay study",
-  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3",
+  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3; M4, M5, M6 and M8 updated 2026-12-30 after the study",
   "scoring": "A milestone counts only when its acceptance criterion is met and evidenced; 'earned' records partial credit already verified. No estimated points.",
   "milestones": [
     {
@@ -81,21 +81,21 @@
       "id": "M1",
       "title": "Real-provider screenshot-to-action smoke test",
       "weight": 10,
-      "earned": 0,
-      "status": "open",
+      "earned": 10,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M3"
       ],
       "criterion": "One authorized session (≤30 calls, $0.50 session cap): the provider returns a valid tool call from a real screenshot and the game advances; ledger reconciled with Console; flag set back to False. A failure, with its cause documented, still counts as a result",
-      "evidence": "Not authorized. Owner-only: API billing/limits, workspace key, reviewed LIVE_CALLS_PERMITTED commit, terminal confirmation (launch card, MISSION_016 §5)"
+      "evidence": "docs/M1_SMOKE_TEST_RESULT.md: session smoke-1, 2026-12-26 (Pacific time), commit b866c66d94e572ab46e681154e08094dcd9e6fff: 30 calls, 51 valid tool calls, 1,165 frames, flight unfinished; replay reproduced. Ledger $0.0364582; the owner read 'About 4 cents' in the Console on 2026-12-27 (approximate). Flag commit never merged (#92 closed); LIVE_CALLS_PERMITTED is False on main. Marked done by the owner in chat on 2026-12-27 ('Mark it complete')"
     },
     {
       "id": "M4",
       "title": "Protocol pre-registration",
       "weight": 5,
-      "earned": 0,
-      "status": "open",
+      "earned": 5,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M1",
@@ -103,86 +103,86 @@
         "M3"
       ],
       "criterion": "Commit + configuration hash recorded in PROJECT.md before the first study call",
-      "evidence": "Not started"
+      "evidence": "PROJECT.md, pre-registration record of 2026-12-28 (#99, main commit 4e3fb0f), made before the first study call; config_sha256 d3745453…048c"
     },
     {
       "id": "M5",
       "title": "Formal 10-episode blind-gameplay study",
       "weight": 15,
-      "earned": 0,
-      "status": "open",
+      "earned": 15,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M4"
       ],
       "criterion": "Session finished or stopped by a predeclared rule; all episodes reported",
-      "evidence": "Not authorized; cumulative cap $1.00 incl. $0.106019 spent"
+      "evidence": "docs/V1_STUDY_RESULT.md: session study-1, 2026-12-30, 84 of 150 calls, stopped by the predeclared rule for 10 replies in a row without a tool call; all 10 planned episodes reported (1 unfinished, 9 not started, no landing, no crash); $0.1885439 by the ledger, not yet compared with the Console"
     },
     {
       "id": "M6",
       "title": "Independent terminal-outcome and replay verification",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M5"
       ],
       "criterion": "Each study episode replayed in fresh Chromium reproducing every screenshot; referee outcomes agree with HUD",
-      "evidence": "Blocked by M5"
+      "evidence": "docs/V1_STUDY_RESULT.md: the whole session replayed in fresh Chromium, 103 of 103 screenshots identical. No study episode finished, so there was no terminal outcome to compare with the HUD; scripts/check_hud_agreement.py therefore reports NOT OK (no finished episode to check). The outcome part of the criterion did not apply; it was not passed. Full points by the owner's documented exception of 2026-12-30"
     },
     {
       "id": "M7",
       "title": "Results and limitations",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M6"
       ],
       "criterion": "Chronological results with hashes; no learning claim unless supported; limitations section",
-      "evidence": "Blocked by M6",
+      "evidence": "docs/V1_STUDY_RESULT.md and docs/RESULTS_AND_LIMITATIONS.md; accepted with their limitations by the owner on 2026-12-30 (PROJECT.md, 'v1.0.0: the owner's acceptance')",
       "owner_review": true
     },
     {
       "id": "M8",
       "title": "Authentic demonstration footage",
       "weight": 5,
-      "earned": 0,
-      "status": "open",
+      "earned": 5,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M6"
       ],
       "criterion": "Footage rendered from the replayed referee record of the actual study",
-      "evidence": "Blocked by M6"
+      "evidence": "Film of the replayed study session, 1,846 frames, sha256 b450fefb…aea4 (docs/V1_STUDY_RESULT.md); kept by the owner, not in the repository"
     },
     {
       "id": "M9",
       "title": "Safe integration of existing PRs",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M7"
       ],
       "criterion": "Owner-approved order and disposition of every open draft; tests green after each step",
-      "evidence": "docs/V1_RELEASE_INTEGRATION_PLAN.md; Track B PRs #33/#35/#37/#39 integrated into candidate/track-b-offline-2026-12-16 pending owner disposition"
+      "evidence": "Order and disposition approved by the owner on 2026-12-30 (docs/V1_RELEASE_INTEGRATION_PLAN.md) and carried out: #103 merged as d680a37 and #105 as 95f3240, whose files are identical to the commit tested on Windows, macOS and Ubuntu (363dc72)"
     },
     {
       "id": "M10",
       "title": "Docs, install verification, v1 release",
       "weight": 10,
-      "earned": 2,
-      "status": "open",
+      "earned": 10,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M9"
       ],
       "criterion": "Clean-clone install + tests + README quick-start on a clean machine; tag and GitHub release",
-      "evidence": "Install and tests verified on the Windows PC (2 of 10); tag/release are owner actions"
+      "evidence": "v1.0.0 published on 2026-12-30 (Pacific time) at 95f3240: https://github.com/ManpreetS2/R.E.A.C.T/releases/tag/v1.0.0. Install and tests: docs/INSTALL_VERIFICATION.md, on a new clone on the owner's existing PC, accepted as the clean machine by the owner's documented exception"
     }
   ],
   "track_b": {
