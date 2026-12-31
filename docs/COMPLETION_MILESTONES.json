@@ -162,27 +162,27 @@
       "id": "M9",
       "title": "Safe integration of existing PRs",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M7"
       ],
       "criterion": "Owner-approved order and disposition of every open draft; tests green after each step",
-      "evidence": "Order and disposition approved by the owner on 2026-12-30 (docs/V1_RELEASE_INTEGRATION_PLAN.md). Counts once the last merge is tested"
+      "evidence": "Order and disposition approved by the owner on 2026-12-30 (docs/V1_RELEASE_INTEGRATION_PLAN.md) and carried out: #103 merged as d680a37 and #105 as 95f3240, whose files are identical to the commit tested on Windows, macOS and Ubuntu (363dc72)"
     },
     {
       "id": "M10",
       "title": "Docs, install verification, v1 release",
       "weight": 10,
-      "earned": 2,
-      "status": "open",
+      "earned": 10,
+      "status": "done",
       "owner_action": true,
       "depends_on": [
         "M9"
       ],
       "criterion": "Clean-clone install + tests + README quick-start on a clean machine; tag and GitHub release",
-      "evidence": "Install and tests verified on the Windows PC (docs/INSTALL_VERIFICATION.md), accepted as the clean machine by the owner's documented exception. The rest counts once v1.0.0 is published"
+      "evidence": "v1.0.0 published on 2026-12-30 (Pacific time) at 95f3240: https://github.com/ManpreetS2/R.E.A.C.T/releases/tag/v1.0.0. Install and tests: docs/INSTALL_VERIFICATION.md, on a new clone on the owner's existing PC, accepted as the clean machine by the owner's documented exception"
     }
   ],
   "track_b": {
