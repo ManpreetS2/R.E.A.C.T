@@ -84,7 +84,7 @@
     const query = new URLSearchParams(location.search).get("file");
     if (query) {
       // Always this page's own server, whatever the link says: a crafted link cannot load a file from another site.
-      const path = query.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+      const path = query.split(/[\\/]/).filter(Boolean).map(encodeURIComponent).join("/");
       fetch(`${location.origin}/${path}`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} for ${query}`); return r.json(); })
         .then(load).catch((error) => { el("drop").style.display = "flex"; el("drop").textContent = error.message; });
     } else {
