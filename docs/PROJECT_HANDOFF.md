@@ -12,7 +12,8 @@ Repository: `ManpreetS2/R.E.A.C.T`.
   (`docs/M1_SMOKE_TEST_RESULT.md`). The study ran once on 2026-12-30. No flight was completed: flight 1 was
   cut short and flights 2 to 10 never started (`docs/V1_STUDY_RESULT.md`). It is used up. `LIVE_CALLS_PERMITTED` is `False`.
 * **Milestones:** `docs/COMPLETION_MILESTONES.json`. The owner accepted the results and approved the release on 2026-12-30, with two
-  documented exceptions (`PROJECT.md`, "v1.0.0: the owner's acceptance"). v1 is frozen once it is released.
+  documented exceptions (`PROJECT.md`, "v1.0.0: the owner's acceptance"). [v1.0.0](https://github.com/ManpreetS2/R.E.A.C.T/releases/tag/v1.0.0)
+  is published and v1 is frozen. What may come next is only planned: `docs/ERP_ROADMAP.md`.
 * **Controller-tuning track (historical):** two small pilots with `openai:gpt-5.4-mini`, total recorded spend **$0.106019**;
   neither found feedback-driven improvement (`docs/assets/study-v2-pilot/RESULTS.md`, `docs/assets/study-v3/PILOT_RESULTS.md`).
 * **Track B (local model):** offline preparation only; parked by the owner.
