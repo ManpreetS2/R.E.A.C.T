@@ -32,7 +32,6 @@ from typing import Any
 
 from rewardbench.analysis.__main__ import main as analysis_main
 from rewardbench.contracts import ConfigError
-from rewardbench.core.ids import experiment_id
 from rewardbench.heldout.cli import main as heldout_main
 from rewardbench.run.cli import main as run_main
 from rewardbench.run.factory import prepare_config

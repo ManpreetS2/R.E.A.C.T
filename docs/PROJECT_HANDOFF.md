@@ -19,7 +19,8 @@ Repository: `ManpreetS2/R.E.A.C.T`.
 * **Track B (local model):** offline preparation only; parked by the owner.
 * **Exploratory flights (not study data):** after the study, Claude Opus 5.6 flew 4 flights that landed (3 different flights and one deliberate repeat, not independent),
   with other settings and looser limits than the study, so they are not comparable with it (`docs/V1_STUDY_RESULT.md`).
-* **Branches and PRs:** the research line is on `main`. PRs #3 to #11 stay open as an archive; do not merge them. The study results now exist;
+* **Branches and PRs:** the research line is on `main`. PRs #3 to #11 stay open as an archive; do not merge them.
+  To replay a recorded v1 session, check out the tag `v1.0.0`: it pins the browser the records were made with (Playwright 1.66.0, Chromium 160). `main` may use a newer one (#82). The study results now exist;
   the approved disposition of every open pull request is in `docs/V1_RELEASE_INTEGRATION_PLAN.md`.
 
 ## Checking the repository (free, offline)

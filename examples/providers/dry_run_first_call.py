@@ -18,9 +18,7 @@ if str(ROOT / "src") not in sys.path:
 from rewardbench.config import load_config
 from rewardbench.contracts import (
     EnvironmentSpec,
-    FeedbackCondition,
     ModelRequest,
-    Split,
 )
 from rewardbench.environments.apollolander.schema import (
     constant_controller,

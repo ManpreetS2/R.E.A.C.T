@@ -189,7 +189,7 @@ def build(root: Path | None = None) -> Path:
         shutil.copyfile(src, dst)
     (staging / _pth_name()).write_bytes(_pth())
     if sys.platform == "darwin":
-        os.chmod(staging / _macos_executable_rel(), 0o755)
+        os.chmod(staging / _macos_executable_rel(), 0o700)   # the sandboxed player runs as the same user; nobody else needs it
     manifest = {"schema": SCHEMA, "python": sys.version.split()[0], "files": entries, "external": external,
                 "digest": _digest(entries, external)}
     (staging / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")

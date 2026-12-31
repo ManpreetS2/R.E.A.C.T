@@ -29,7 +29,6 @@ from typing import Any, Mapping
 
 import yaml
 
-from rewardbench.config import load_config
 from rewardbench.contracts import (
     CONTRACT_VERSION,
     ConfigError,
