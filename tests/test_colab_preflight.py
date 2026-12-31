@@ -187,6 +187,7 @@ def test_run_receipt_records_subprocess_failure_without_secrets_or_overwrite(tmp
     runner_path = Path(__file__).resolve().parents[1] / "notebooks" / "run_m4_mock_benchmark.py"
     runner_spec = importlib.util.spec_from_file_location("mock_benchmark", runner_path)
     assert runner_spec and runner_spec.loader
+    pytest.importorskip("resource", reason="the benchmark runner uses the POSIX-only resource module")
     runner = importlib.util.module_from_spec(runner_spec)
     runner_spec.loader.exec_module(runner)
     monkeypatch.setattr(runner, "PAID_ENV_VARS", ())
@@ -316,6 +317,7 @@ def _load_runner(monkeypatch):
     runner_path = Path(__file__).resolve().parents[1] / "notebooks" / "run_m4_mock_benchmark.py"
     runner_spec = importlib.util.spec_from_file_location("mock_benchmark_receipts", runner_path)
     assert runner_spec and runner_spec.loader
+    pytest.importorskip("resource", reason="the benchmark runner uses the POSIX-only resource module")
     runner = importlib.util.module_from_spec(runner_spec)
     runner_spec.loader.exec_module(runner)
     monkeypatch.setattr(runner, "PAID_ENV_VARS", ())
