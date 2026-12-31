@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Security: the CI job has read-only access; the replay page loads flight files only from its own server; the macOS player image is private to its user; `SECURITY.md` added.
+* Removed unused imports. No change to the game, the referee, the records or any result.
+
 ## 1.0.0
 
 The first version with a tag. Its date is on the [releases page](https://github.com/ManpreetS2/R.E.A.C.T/releases).

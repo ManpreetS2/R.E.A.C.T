@@ -9,7 +9,7 @@
 | --- | --- | --- | --- | --- | --- |
 | #103 | The study result, the exploratory landings and two film fixes | Merged on 2026-12-30 (`d680a37`) | **Include** | It holds the v1 results and the fixes the report tools needed | Done |
 | #105 (branch `release/v1.0.0`, contains #103) | README, changelog, release notes, version 1.0.0, install verification, this plan | Merged as the last step before the tag | **Include** | It is the v1 documentation and version | Approved, with the tag and release |
-| #82 | Playwright 1.66.1 | Open | **Defer** past v1 | It would change the recorded browser environment; Playwright stays pinned at 1.66.0 | Decide after v1 |
+| #82 | Playwright 1.66.1 | Open at the release; taken up after v1 (2026-12-31) | **Defer** past v1 | It would change the recorded browser environment; Playwright stays pinned at 1.66.0 | Done: the owner asked on 2026-12-31 for the open items to be fixed |
 | #3 to #9 | Side branches (reinforcement-learning pilot, curricula, imitation) | Open drafts. A linear chain: each is contained in the next, #9 is the tip (743 files) | **Defer**: leave open as an unmerged archive | The owner decided on 2026-12-21 (issue #65) that #3 to #11 stay open and unmerged | None, unless the owner changes that decision |
 | #10, #11 | LunarLander and Gymnasium reinforcement-learning editions | Open drafts, separate from the chain | **Defer**: leave open as an unmerged archive | Same decision (issue #65) | None |
 | #92 | The M1 live-flag commit | Closed, never merged | Closed | The flag stays `False` on `main` | None |

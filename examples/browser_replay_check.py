@@ -13,7 +13,6 @@ import functools
 import http.server
 import json
 import subprocess
-import tempfile
 import threading
 from pathlib import Path
 

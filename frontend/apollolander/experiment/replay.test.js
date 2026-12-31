@@ -99,7 +99,7 @@ if (asJson) {
   // such as two top-level `const api` declarations. Load the page scripts the same way.
   const vm = require("vm");
   const page = fs.readFileSync(path.join(__dirname, "replay.html"), "utf8");
-  const sources = [...page.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  const sources = [...page.matchAll(/<script src="([^"]+)">/g)].map((m) => m[1]);
   assert.deepStrictEqual(sources.map((s) => path.basename(s)),
     ["perlin.js", "physics.js", "render.js", "replay.js"]);
   const context = vm.createContext({ console, Math, window: {} });

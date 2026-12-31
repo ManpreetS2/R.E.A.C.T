@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# the checks only read the code; they need no write access to the repository
+permissions:
+  contents: read
+
 jobs:
   integrated:
     name: integrated (${{ matrix.os }})
