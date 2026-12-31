@@ -44,9 +44,13 @@ They are easy to mix up, and they answer different questions.
 
 - **Main experiment:** the game, the referee and the safety limits are built, and the fixed scripts have been run.
   **An AI has made one short test flight**, only to check that the equipment works. It could make 30 decisions, and they ran out
-  while the ship was still in the air: no landing and no crash. That says nothing about whether an AI can learn this, so there is
-  no answer yet. The real test, ten flights under fixed rules, has not been run and waits for the owner.
+  while the ship was still in the air: no landing and no crash.
   ([Test flight report](M1_SMOKE_TEST_RESULT.md))
+- **The real test** ran once, on 2026-12-30, with a small, cheap AI (Claude Haiku 5.5). **It did not land.** During the first of
+  ten flights it kept writing messages instead of pressing keys, and a rule fixed beforehand ended the test.
+- **Extra flights outside the test:** a different AI (Claude Opus 5.6), with the same instructions but more thinking and looser limits, landed 4 times out of 4, once by repeating its own key presses. These flights
+  were tries, not a planned test, so they show that it can be done but not how often or why.
+  ([Both results](V1_STUDY_RESULT.md))
 - **Earlier experiment:** two small paid trials were run with one AI model, after two single test calls (Missions 006
   and 008). **Neither trial showed that feedback helped it improve.** The details are in the
   [first](assets/study-v2-pilot/RESULTS.md) and [second](assets/study-v3/PILOT_RESULTS.md) trial reports.

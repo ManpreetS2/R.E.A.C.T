@@ -6,7 +6,7 @@ New here? [Read it in plain English](docs/EXPLAINED.md), with a free demo page y
 
 **Canonical research and development plan: [PROJECT.md](PROJECT.md).** Read it before planning missions; [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) direct coding agents to it. The full Google Docs master plan (all 421 paragraphs, including the owner's October 17 decision) has been migrated there.
 
-**Primary research vision:** Can an AI learn to play the original ApolloLander using only genuine screenshots and bounded keyboard actions after being told "Land the rocket"? That blind gameplay track is **not yet demonstrated**. An AI has made one short technical test flight (30 calls, 1,165 frames). It ended at the call limit, without a landing or a crash, and it is not a study result. See [the M1 result](docs/M1_SMOKE_TEST_RESULT.md).
+**Primary research vision:** Can an AI learn to play the original ApolloLander using only genuine screenshots and bounded keyboard actions after being told "Land the rocket"? **In the one pre-registered study the AI did not land:** Claude Haiku 5.5 stopped using the controls during its first flight, and none of the ten planned flights finished. See [the study result](docs/V1_STUDY_RESULT.md). In [separate exploratory flights](docs/V1_STUDY_RESULT.md#separate-from-the-study-exploratory-flights), not pre-registered and not part of the study, Claude Opus 5.6 made 4 landings in 4 flights (one a deliberate repeat). It had the same instructions but a different model, more thinking and looser limits, so the two are not comparable. Neither result shows learning.
 
 **Existing controller-tuning research track:** R.E.A.C.T. also asks whether an LLM revising a constrained guidance controller changes its behavior usefully in response to reward feedback. This is **in-context** adaptation, not weight training. The 12-call Mission 010 pilot produced valid controllers but **did not demonstrate feedback-driven improvement**. See [the committed results](docs/assets/study-v2-pilot/RESULTS.md). Do not conflate controller-parameter tuning with autonomous blind visual gameplay.
 
@@ -49,7 +49,8 @@ flowchart LR
 | Authorized live CLI + spend gates | **Proven** with mocked HTTP |
 | Real OpenAI controller-tuning pilots | **Exploratory:** v2 (Mission 010, 12 calls) and v3 (Mission 012, 18 calls) with GPT-5.4-mini; valid controllers; no measured feedback-driven gain; no cross-provider model rankings |
 | Blind play: real AI connected to the game | **One technical test flight** (M1, 30 calls, 1,165 frames, unfinished: no landing, no crash). Not a study result |
-| Blind play: the study (10 flights) | **Empty** — not run, not authorized |
+| Blind play: the study (10 flights) | **Run once, 2026-12-30: no landing.** 0 of 10 flights finished; stopped by a rule fixed beforehand ([result](docs/V1_STUDY_RESULT.md)) |
+| Blind play: exploratory flights, Claude Opus 5.6 | **4 of 4 landed** (3 different flights and one deliberate repeat, not independent), checked by replay. Not pre-registered, other settings than the study |
 | Independently validated model ranking | **Empty** — not claimed |
 
 Scripted and hand-specified controllers demonstrate the pipeline. They are **not** evidence that a language model learned.
@@ -313,7 +314,8 @@ Pin tip SHA when publishing results. Development and held-out seeds must stay di
 | `docs/PROJECT_HANDOFF.md` | Current state in one page |
 | `docs/COMPLETION_MILESTONES.json` | Scored v1 milestones and what each one needs |
 | `docs/M1_SMOKE_TEST_RESULT.md` | The one AI technical test flight, reported in full |
-| `docs/RESULTS_AND_LIMITATIONS.md` | Draft results: non-AI baselines and the two pilots |
+| `docs/V1_STUDY_RESULT.md` | The study result, and the separate exploratory landings |
+| `docs/RESULTS_AND_LIMITATIONS.md` | Baselines, study, the two pilots and all limitations |
 | `docs/DEMO.md` | Short technical demonstration plan |
 | `docs/FINAL_EVALUATION_PROTOCOL.md` | Burned vs reserved final-eval cohorts |
 | `docs/PILOT_CHECKLIST.md` | First paid LLM call checklist |
