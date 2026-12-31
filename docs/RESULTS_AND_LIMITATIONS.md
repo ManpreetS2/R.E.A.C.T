@@ -94,7 +94,8 @@ From the documents, not new analysis.
 - Browser: Chromium 160.0.8195.19 for the study, 156.0.8078.4 for the baselines.
 - Cost $0.1885439 by the ledger, an estimate until compared with the Console.
 - Exploratory flights with another model are reported separately in `V1_STUDY_RESULT.md`. They are not study data and are not compared with this session.
-- On 2026-12-30, still open: the owner's acceptance of these results (M7), the open pull requests (M9), and the tag and release (M10).
+- The owner accepted these results with their limitations on 2026-12-30 (`PROJECT.md`, "v1.0.0: the owner's acceptance"). M6 counts in full by the owner's decision,
+  although its outcome check could not be exercised.
 
 ## 6. Documented negative and null results from the earlier experiment PRs
 

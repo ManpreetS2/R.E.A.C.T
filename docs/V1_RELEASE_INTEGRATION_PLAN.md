@@ -1,14 +1,14 @@
 # v1 release integration plan (Mission 017, 2026-11-05)
 
-## Decision table, 2026-12-30 — PROPOSED, waits for the owner
+## Decision table, approved by the owner on 2026-12-30
 
-> **PROPOSED. Nothing in this table is decided or executed.** It is a proposal for the owner's decision (milestone M9). No PR was merged, closed or retargeted by it.
+> **Approved** in the project chat on 2026-12-30 (`PROJECT.md`, "v1.0.0: the owner's acceptance").
 > It supersedes the older text below where they differ: the "Recommended strategy" in section 4 and the open-PR counts in sections 1 and 3 describe a plan from before the research line reached `main`.
 
 | PR | Purpose | State | Include / Close / Defer | Reason | Owner action |
 | --- | --- | --- | --- | --- | --- |
-| #103 | The study result, the exploratory landings and two film fixes | Open; contained in #105, merge first | **Include** | It holds the v1 results and the fixes the report tools needed | Review and merge |
-| #105 (branch `release/v1.0.0`, contains #103) | README, changelog, release notes, version 1.0.0, install verification, this plan | Open draft | **Include** | It is the v1 documentation and version | Review and merge; tag and publish `v1.0.0` afterwards (M10) |
+| #103 | The study result, the exploratory landings and two film fixes | Merged on 2026-12-30 (`d680a37`) | **Include** | It holds the v1 results and the fixes the report tools needed | Done |
+| #105 (branch `release/v1.0.0`, contains #103) | README, changelog, release notes, version 1.0.0, install verification, this plan | Merged as the last step before the tag | **Include** | It is the v1 documentation and version | Approved, with the tag and release |
 | #82 | Playwright 1.66.1 | Open | **Defer** past v1 | It would change the recorded browser environment; Playwright stays pinned at 1.66.0 | Decide after v1 |
 | #3 to #9 | Side branches (reinforcement-learning pilot, curricula, imitation) | Open drafts. A linear chain: each is contained in the next, #9 is the tip (743 files) | **Defer**: leave open as an unmerged archive | The owner decided on 2026-12-21 (issue #65) that #3 to #11 stay open and unmerged | None, unless the owner changes that decision |
 | #10, #11 | LunarLander and Gymnasium reinforcement-learning editions | Open drafts, separate from the chain | **Defer**: leave open as an unmerged archive | Same decision (issue #65) | None |
@@ -17,7 +17,7 @@
 | #102 | A password as a second way to confirm a paid session | Closed, never merged | Closed | The owner does not want it | None |
 | #101 | Merged, then reverted by #104 | Merged and reverted | Nothing to do | The net effect on `main` is none | None |
 
-What the owner still decides in this plan (approval points A to E below): the table above (A), merging the release PR (C), tagging and publishing `v1.0.0` (D), and deleting no branch (E).
+Of the approval points below, the owner approved A (the table above), C (the release PR) and D (tag and release). No branch is deleted (E).
 Point B (`pre-v1-main` at `5e624c7`) was written for a merge that has since happened another way (see the 2026-12-22 note).
 
 ---

@@ -67,7 +67,7 @@
 - **Security amendment:** Before any real key is used, replace denylist-only credential-ACL validation with fail-closed checking of owner SID and narrowly justified principals; test a file granting access to a different specific user SID. Require independent safety review.
 - **D15 outstanding:** Private off-machine raw-data backup, Console billing/credits/organization and workspace spending limits, credential creation/storage, reviewed live-flag commit and terminal confirmation are separate owner-only actions. None has been scheduled or performed by this approval.
 
-**Release gate:** Protocol text and related code remain pending amendment and verification; pre-registration, official baselines, real API traffic, spend and merge actions remain blocked. The most recently audited v1 milestone score is **29/100**. See the companion owner-decision table for individual statuses. *(Note, 2026-12-30: the score is now 80/100; M7, M9 and M10 are open. See `docs/COMPLETION_MILESTONES.json`.)*
+**Release gate:** Protocol text and related code remain pending amendment and verification; pre-registration, official baselines, real API traffic, spend and merge actions remain blocked. The most recently audited v1 milestone score is **29/100**. See the companion owner-decision table for individual statuses. *(Note, 2026-12-30: the current score is in the milestone file. See `docs/COMPLETION_MILESTONES.json`.)*
 
 
 #### P1 v1 final protocol acceptance and baseline authorization — 2026-11-05
@@ -126,6 +126,29 @@ Under rule 20 there is no second P1 v1 study.
 to spend from those credits on exploratory flights outside the study, and set its own limit of $20 in the script. Free local flights before that
 produced no landing. Claude Opus 5.6 landed in 4 of 4 flights (3 different ones and a deliberate repeat, not independent), for $2.878852. They are not study data, are not in the study's ledger, and change no limit of P1 v1. A new formal study needs a new protocol,
 a new pre-registration and the owner's approval. The next Console reading will be higher than the ledger by the cost of these flights.
+
+#### v1.0.0: the owner's acceptance and release decision of 2026-12-30
+
+The assistant listed four items in the project chat: accept the results with their limitations; merge #103 and #105 and leave the other pull requests as in
+`docs/V1_RELEASE_INTEGRATION_PLAN.md`; count the clean clone on the owner's PC as the "clean machine" test; record this and publish v1.0.0. The owner answered:
+
+> Approve all four items, with the limitations and milestone exceptions explicitly documented. Proceed with the final checks, merges and publication of R.E.A.C.T. v1.0.0.
+> Preserve the distinction between official research results and exploratory landings. Do not authorize additional paid experiments.
+> Once released, freeze V1 and prepare a separate research roadmap for R.E.A.C.T. ERP. Do not begin executing it yet.
+> Keep the repository's licensing unchanged for now.
+
+**Milestone exceptions accepted by the owner:**
+
+1. **M6 (6 points), outcome check not exercised.** The criterion asks that referee outcomes agree with the HUD. No study flight finished, so there was no outcome to
+   compare, and `scripts/check_hud_agreement.py` reports NOT OK for the study. The replay half is met: 103 of 103 screenshots. The points count in full by this decision.
+2. **M10, "clean machine".** The verification used a new clone and a new Python environment on the owner's existing Windows PC, not another computer.
+   CI installs and tests on fresh Windows, macOS and Ubuntu machines, but does not run every README command.
+
+**Limitations accepted with the results (M7):** no study flight was completed; one session, one configuration, one fixed start; the exploratory Opus landings are not
+study data, not independent, and flew under looser limits and weaker isolation; no claim of learning, superiority, generalisation or a success rate. The study's
+cost had not been compared with the Console, and the study's raw records had no off-machine copy, when this was written.
+
+**After the release:** v1 is frozen. No further paid experiment is authorized; the approval of exploratory flights above has ended. R.E.A.C.T. ERP may be planned, not started.
 
 #### Google Colab Free as a $0 research environment — 2026-12-13
 

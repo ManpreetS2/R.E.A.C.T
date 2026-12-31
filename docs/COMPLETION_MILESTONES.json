@@ -129,20 +129,20 @@
         "M5"
       ],
       "criterion": "Each study episode replayed in fresh Chromium reproducing every screenshot; referee outcomes agree with HUD",
-      "evidence": "docs/V1_STUDY_RESULT.md: the whole session replayed in fresh Chromium, 103 of 103 screenshots identical. No study episode finished, so there was no terminal outcome to compare with the HUD; scripts/check_hud_agreement.py therefore reports NOT OK (no finished episode to check). The outcome part of the criterion did not apply; it was not passed"
+      "evidence": "docs/V1_STUDY_RESULT.md: the whole session replayed in fresh Chromium, 103 of 103 screenshots identical. No study episode finished, so there was no terminal outcome to compare with the HUD; scripts/check_hud_agreement.py therefore reports NOT OK (no finished episode to check). The outcome part of the criterion did not apply; it was not passed. Full points by the owner's documented exception of 2026-12-30"
     },
     {
       "id": "M7",
       "title": "Results and limitations",
       "weight": 6,
-      "earned": 0,
-      "status": "open",
+      "earned": 6,
+      "status": "done",
       "owner_action": false,
       "depends_on": [
         "M6"
       ],
       "criterion": "Chronological results with hashes; no learning claim unless supported; limitations section",
-      "evidence": "Text ready: docs/V1_STUDY_RESULT.md and docs/RESULTS_AND_LIMITATIONS.md. Waits for the owner's dated acceptance (V1_RELEASE_CHECKLIST.md, step 10)",
+      "evidence": "docs/V1_STUDY_RESULT.md and docs/RESULTS_AND_LIMITATIONS.md; accepted with their limitations by the owner on 2026-12-30 (PROJECT.md, 'v1.0.0: the owner's acceptance')",
       "owner_review": true
     },
     {
@@ -169,7 +169,7 @@
         "M7"
       ],
       "criterion": "Owner-approved order and disposition of every open draft; tests green after each step",
-      "evidence": "docs/V1_RELEASE_INTEGRATION_PLAN.md; Track B PRs #33/#35/#37/#39 integrated into candidate/track-b-offline-2026-12-16 pending owner disposition"
+      "evidence": "Order and disposition approved by the owner on 2026-12-30 (docs/V1_RELEASE_INTEGRATION_PLAN.md). Counts once the last merge is tested"
     },
     {
       "id": "M10",
@@ -182,7 +182,7 @@
         "M9"
       ],
       "criterion": "Clean-clone install + tests + README quick-start on a clean machine; tag and GitHub release",
-      "evidence": "Install and tests verified on the Windows PC (2 of 10); tag/release are owner actions"
+      "evidence": "Install and tests verified on the Windows PC (docs/INSTALL_VERIFICATION.md), accepted as the clean machine by the owner's documented exception. The rest counts once v1.0.0 is published"
     }
   ],
   "track_b": {

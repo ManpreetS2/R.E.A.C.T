@@ -17,6 +17,8 @@ A short list of changes is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Limitations and known issues
 
+* **Two milestone exceptions, accepted by the owner:** no study flight finished, so the check of outcomes against the screen could not be exercised (M6); and the clean install was tested in a new clone on an existing PC, not on another computer (M10). Details: [PROJECT.md](../PROJECT.md).
+* The study's raw records had no off-machine copy on 2026-12-30.
 * One model per result, one fixed start, one platform (the study ran on the owner's Windows PC); several settings differ between the study and the exploratory flights. All limitations: [RESULTS_AND_LIMITATIONS.md](RESULTS_AND_LIMITATIONS.md).
 * The study's cost, $0.1885439 by the ledger, had not been compared with the provider Console on 2026-12-30. Exploratory costs are calculated from reported token counts, outside the study's ledger.
 * The study's browser (Chromium 160.0.8195.19) differs from the baselines' (156.0.8078.4).

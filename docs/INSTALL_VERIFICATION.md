@@ -58,7 +58,7 @@ No stale commands, wrong paths or missing extras were found. `blindplay` extra (
 
 ## 2026-12-30: clean clone on Windows (M10 preparation)
 
-This is a record of one run. It does not award any milestone points, and the owner has not accepted it.
+This is a record of one run. The owner accepted it on 2026-12-30 as the "clean machine" check of M10. It was a new clone and a new environment on an existing PC, not another computer.
 
 - Machine: Windows 11 Pro 10.0.26300, Python 3.13.5, Node v22.17.1, Chromium 160.0.8195.19 (Playwright 1.66.0)
 - Code: branch `release/v1.0.0`, cloned to a new folder with a fresh virtual environment. The commands of the README were run in order, with stdin from the null device. The suite was run on `0cfa43b` (the later commits change only documentation).
@@ -82,4 +82,4 @@ The Windows isolation tests ran: they were not skipped.
 
 What failed first, and the fix: the first full run, on `e9ae1cd`, gave 2071 passed, 15 failed, 11 skipped. All 15 failures were in `tests/test_colab_preflight.py` and had one cause: `notebooks/run_m4_mock_benchmark.py` imports the POSIX-only `resource` module, which does not exist on Windows. Those tests now skip there, with a reason (commit `0cfa43b`; no behaviour changed). The README's commands themselves did not fail.
 
-Oddity: the pytest run printed its progress, the skip list and one warning (`PytestUnhandledThreadExceptionWarning` in `tests/core/test_operate.py::test_real_closed_stdout_pipe_does_not_fail_experiments`), but not the final one-line total. The counts above are from the progress characters of the log (2097 tests: 2071 `.` and 26 `s`, no `F` or `E`).
+Oddity: the pytest run printed its progress, the skip list and one warning (`PytestUnhandledThreadExceptionWarning` in `tests/core/test_operate.py::test_real_closed_stdout_pipe_does_not_fail_experiments`), but not the final one-line total. A second full run at `8c33b4a` with a JUnit report confirmed the counts: 2097 tests, 0 failures, 0 errors, 26 skipped.
