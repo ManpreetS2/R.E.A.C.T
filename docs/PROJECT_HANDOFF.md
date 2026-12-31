@@ -11,8 +11,8 @@ Repository: `ManpreetS2/R.E.A.C.T`.
   2026-12-26): 30 calls, 1,165 frames, ended by the call limit, no landing and no crash. It is not a study result
   (`docs/M1_SMOKE_TEST_RESULT.md`). The study ran once on 2026-12-30: no landing, 0 of 10 flights
   finished (`docs/V1_STUDY_RESULT.md`). It is used up. `LIVE_CALLS_PERMITTED` is `False`.
-* **Milestones:** `docs/COMPLETION_MILESTONES.json`. M1 to M8 are done. Left: M9 (what happens to the open PRs) and
-  M10 (tag and release `v1.0.0`), both the owner's (`docs/V1_RELEASE_CHECKLIST.md`, steps 10 and 11).
+* **Milestones:** `docs/COMPLETION_MILESTONES.json`. M1 to M6 and M8 are done. Left: M7 (the owner accepts the results), M9 (what happens to the open PRs) and
+  M10 (tag and release `v1.0.0`), all the owner's (`docs/V1_RELEASE_CHECKLIST.md`, steps 10 and 11).
 * **Controller-tuning track (historical):** two small pilots with `openai:gpt-5.4-mini`, total recorded spend **$0.106019**;
   neither found feedback-driven improvement (`docs/assets/study-v2-pilot/RESULTS.md`, `docs/assets/study-v3/PILOT_RESULTS.md`).
 * **Track B (local model):** offline preparation only; parked by the owner.

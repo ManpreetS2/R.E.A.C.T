@@ -22,17 +22,20 @@ The unchanged report of the project's tool, with every flight, the baselines and
 **Film:** made from the replayed record of this session, every frame, 1,846 pictures. sha256
 `b450fefba06bea5cbd5ca285862fa0fa8a73e9ca408e9bb8081f2c2448fdaea4`. The owner keeps it with the raw records; neither is in this repository.
 
+In flight 1 the model wrote that it would make no more tool calls and asked for manual control or the physics of the game. It got only the fixed reminder.
+
 **What this supports:** this configuration did not finish a flight under these rules. **What it does not support:** any statement about whether it would have
 landed if it had kept playing, about other models, or about learning. All limitations are in [`RESULTS_AND_LIMITATIONS.md`](RESULTS_AND_LIMITATIONS.md).
 
 **Two faults in the tools, outside the session:** the film tool refused to film every single frame of a flight that ends, and a refused film lost the written
-report. Both are fixed in the pull request that adds this page. The records were not affected, and the study's report was made with the fixed tool.
+report. Both are fixed in the pull request that adds this page. The records were not affected. The study's report was made with a patched copy of the tool, identical to this fix except for
+line endings in the checksum file.
 
 ## Separate from the study: exploratory flights
 
 > **Exploratory. Not pre-registered, not study data, not comparable with the study.** The model, effort, thinking and the kept screenshot history all differ.
 
-After the study, the owner allowed flights with other models. The first Claude Opus 5.6 flight landed; three more were flown in one second session.
+After the study, paid flights with another model were flown; `PROJECT.md` records the owner's words. The first Claude Opus 5.6 flight landed; three more were flown in one second session.
 All Opus 5.6 flights that were made are listed here.
 
 | Session | Flight | Result by the referee | Frames | Points in the game |
@@ -42,13 +45,17 @@ All Opus 5.6 flights that were made are listed here.
 | 2 | 2 | Perfect landing | 2,761 | 400 |
 | 2 | 3 | Perfect landing, **the same key presses as flight 2 on purpose** | 2,761 | 400 |
 
-So there are 4 landings but only 3 different flights.
+So there are 4 landings but only 3 different flights, and they are not independent: session 2 was one conversation, and its flight 2 began with the same
+18 actions (1,200 frames) as its flight 1.
 
 ![The game's screen after the first landing: YOU DID IT! PERFECT LANDING 200 POINTS](assets/v1-study/exploratory-landing.png)
 
-* **Same as in the study:** the instructions, the tools, the keys, the start, the 8,000-frame limit and the unchanged referee.
+* **Same as in the study:** the instructions, the reminder "Use a tool to continue.", the tools, the keys, the start, the 8,000-frame limit and the unchanged referee.
 * **Different:** `claude-opus-5-6`, effort `high`, adaptive thinking, all screenshots kept instead of the last four, 1 and 3 flights instead of 10, and no
   AppContainer around the player. The model had only the two game tools and no access to files, but this is weaker isolation than the study's.
+* **Looser limits:** no cap on tool calls per reply (study: 8; Opus sent up to 25), 8,000 output tokens per reply (study: 2,048; Opus used up to 2,130), no
+  context limit (study: 90,000 tokens; Opus used up to 237,628) and 20,000 game requests (study: 1,000; Opus used 46 and 181). Prompt caching was on, and the
+  API library could retry failed calls. **Session 2 could not have run in this form under the study's limits.**
 * **Checks:** both sessions replayed in a fresh browser with all screenshots identical (45 of 45 and 180 of 180); the screen agrees with the referee in all 4 flights.
 * **Cost:** $0.541860 and $2.336992, together $2.878852, calculated from the token counts the provider reported. Outside the study's ledger.
 * **Before that:** local open models (`gemma4:12b`, `qwen3-vl:8b`, `qwen3.5:9b`) flew exploratory flights on the owner's PC, most of them with the

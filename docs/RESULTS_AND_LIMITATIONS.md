@@ -62,7 +62,7 @@ What it cannot claim, by the protocol's own rules (protocol section 2):
 - Nothing from the smoke test, which is excluded from study analyses (protocol section 2, rule 7).
 - No claim that the model reads the game screen unless its own visible text shows it (protocol section 2, rule 4).
 
-The only AI session so far is the excluded smoke test, so this section describes limits on a future claim. It does not report one.
+Written before the study; its result is in section 5.
 
 ## 4. Threats to validity
 

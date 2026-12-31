@@ -1,6 +1,6 @@
 {
   "project": "R.E.A.C.T. v1 — blind visual ApolloLander gameplay study",
-  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3; M4 to M8 updated 2026-12-30 after the study",
+  "source": "docs/MISSION_016_RECOVERY_AND_V1_ROUTE.md §6 (weights and acceptance criteria, unchanged); statuses re-checked 2026-12-16 against PROJECT.md §0.3; M4, M5, M6 and M8 updated 2026-12-30 after the study",
   "scoring": "A milestone counts only when its acceptance criterion is met and evidenced; 'earned' records partial credit already verified. No estimated points.",
   "milestones": [
     {
@@ -129,20 +129,20 @@
         "M5"
       ],
       "criterion": "Each study episode replayed in fresh Chromium reproducing every screenshot; referee outcomes agree with HUD",
-      "evidence": "docs/V1_STUDY_RESULT.md: the whole session replayed in fresh Chromium, 103 of 103 screenshots identical. No study episode finished, so there was no terminal outcome to compare with the HUD"
+      "evidence": "docs/V1_STUDY_RESULT.md: the whole session replayed in fresh Chromium, 103 of 103 screenshots identical. No study episode finished, so there was no terminal outcome to compare with the HUD; scripts/check_hud_agreement.py therefore reports NOT OK (no finished episode to check). The outcome part of the criterion did not apply; it was not passed"
     },
     {
       "id": "M7",
       "title": "Results and limitations",
       "weight": 6,
-      "earned": 6,
-      "status": "done",
+      "earned": 0,
+      "status": "open",
       "owner_action": false,
       "depends_on": [
         "M6"
       ],
       "criterion": "Chronological results with hashes; no learning claim unless supported; limitations section",
-      "evidence": "docs/V1_STUDY_RESULT.md and docs/RESULTS_AND_LIMITATIONS.md; the owner's merge of the pull request that adds them is the review",
+      "evidence": "Text ready: docs/V1_STUDY_RESULT.md and docs/RESULTS_AND_LIMITATIONS.md. Waits for the owner's dated acceptance (V1_RELEASE_CHECKLIST.md, step 10)",
       "owner_review": true
     },
     {

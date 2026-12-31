@@ -124,7 +124,7 @@ Under rule 20 there is no second P1 v1 study.
 
 **Exploratory flights:** on 2026-12-30 the owner wrote in the project chat: "use the api key its 100$ credits all for REACT". The assistant read this as approval
 to spend from those credits on exploratory flights outside the study, and set its own limit of $20 in the script. Free local flights before that
-produced no landing. Claude Opus 5.6 landed in 4 of 4 flights (3 different ones and a deliberate repeat), for $2.878852. They are not study data, are not in the study's ledger, and change no limit of P1 v1. A new formal study needs a new protocol,
+produced no landing. Claude Opus 5.6 landed in 4 of 4 flights (3 different ones and a deliberate repeat, not independent), for $2.878852. They are not study data, are not in the study's ledger, and change no limit of P1 v1. A new formal study needs a new protocol,
 a new pre-registration and the owner's approval. The next Console reading will be higher than the ledger by the cost of these flights.
 
 #### Google Colab Free as a $0 research environment — 2026-12-13

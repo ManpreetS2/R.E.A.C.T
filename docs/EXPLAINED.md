@@ -48,7 +48,7 @@ They are easy to mix up, and they answer different questions.
   ([Test flight report](M1_SMOKE_TEST_RESULT.md))
 - **The real test** ran once, on 2026-12-30, with a small, cheap AI (Claude Haiku 5.5). **It did not land.** During the first of
   ten flights it kept writing messages instead of pressing keys, and a rule fixed beforehand ended the test.
-- **Extra flights outside the test:** a stronger AI (Claude Opus 5.6), with the same instructions, landed 4 times out of 4, once by repeating its own key presses. These flights
+- **Extra flights outside the test:** a different AI (Claude Opus 5.6), with the same instructions but more thinking and looser limits, landed 4 times out of 4, once by repeating its own key presses. These flights
   were tries, not a planned test, so they show that it can be done but not how often or why.
   ([Both results](V1_STUDY_RESULT.md))
 - **Earlier experiment:** two small paid trials were run with one AI model, after two single test calls (Missions 006
