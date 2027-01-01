@@ -16,13 +16,13 @@ dev = [
     "pytest>=9.2.0",
 ]
 analysis = [
-    "numpy>=1.26",
+    "numpy>=2.4.6",
     "scipy>=1.17.1",
     "matplotlib>=3.11.2",
 ]
 environments = [
     "gymnasium[box2d]>=1.4.0",
-    "numpy>=1.26",
+    "numpy>=2.4.6",
     "imageio>=2.39.0",
     "imageio-ffmpeg>=0.8.2",
 ]
