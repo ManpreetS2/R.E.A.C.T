@@ -5,3 +5,5 @@ Before planning, editing, or running experiments, **read §0 of [PROJECT.md](PRO
 The owner's primary vision is blind visual game learning using actual screenshots and bounded keyboard actions. The ApolloLander guidance-parameter pilot is a separate, historical research track; Mission 010 **did not demonstrate feedback-driven improvement**.
 
 Never assume an old budget table authorizes API spending, or a draft PR is approved to merge. Update PROJECT.md with dated, owner-approved decisions and link versioned evidence rather than rewriting earlier outcomes.
+
+The shared rules and the "Agent skills" section are loaded from here: @AGENTS.md
